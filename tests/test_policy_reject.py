@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 import _path  # noqa: F401
-from experiments.engine import policy
+from dac.engine import policy
 
 NAME = "dacverify-p"
 
@@ -240,6 +240,53 @@ class DenyPortsAndNames(PolicyTestBase):
         self.assertDenied("unknown_key")
 
 
+class DenyBorrowedNames(PolicyTestBase):
+    """이름만 바꿔 다른 서비스의 네트워크·저장 데이터나 호스트 네트워크에 붙는 우회."""
+
+    def test_network_named_host_or_other_stack(self):
+        for name in ("host", "none", "bridge", "other_default", NAME + "_x_default", 5):
+            with self.subTest(name=name):
+                self.cfg["networks"] = {"default": {"name": name}}
+                self.assertDenied("network_name")
+
+    def test_volume_of_other_stack(self):
+        for name in ("other_data", "data", NAME + "_x_data", ["x"]):
+            with self.subTest(name=name):
+                self.cfg["volumes"] = {"data": {"name": name}}
+                self.assertDenied("volume_name")
+
+    def test_network_mode_with_network_name(self):
+        for mode in ("other_default", "HOST", "ns:/proc/1/ns/net", ["host"]):
+            with self.subTest(mode=mode):
+                self.cfg = base_config(self.stacks)
+                self.svc()["network_mode"] = mode
+                self.assertDenied("network_mode")
+
+    def test_undeclared_network(self):
+        self.svc()["networks"] = {"host": None}
+        self.assertDenied("network_undeclared")
+
+
+class DenyBrokenShapes(PolicyTestBase):
+    """모양이 이상한 값은 오류로 죽지 않고 거부한다."""
+
+    def test_wrong_types_are_denied(self):
+        for key, value in [("ports", 5), ("volumes", "x"), ("cap_add", 1), ("deploy", "x"), ("deploy", {"resources": []}),
+                           ("security_opt", 1), ("env_file", 7), ("healthcheck", "x"), ("image", 5), ("build", 3),
+                           ("post_start", 1), ("networks", 4)]:
+            with self.subTest(key=key, value=value):
+                self.cfg = base_config(self.stacks)
+                self.svc()[key] = value
+                self.assertFalse(self.check()["ok"])
+
+    def test_wrong_top_types_are_denied(self):
+        for key in ("volumes", "networks", "secrets", "configs"):
+            with self.subTest(key=key):
+                self.cfg = base_config(self.stacks)
+                self.cfg[key] = [1]
+                self.assertFalse(self.check()["ok"])
+
+
 class DenyRunningContainer(unittest.TestCase):
     """터미널 접속 전 검사 (기존 컨테이너의 inspect 결과)."""
 
@@ -274,6 +321,17 @@ class AllowSafe(PolicyTestBase):
     def test_base_passes(self):
         res = self.check()
         self.assertTrue(res["ok"], res)
+
+    def test_own_network_names_pass(self):
+        self.cfg["networks"] = {"default": {"name": NAME + "_default"}, "db": {"name": NAME + "_db", "internal": True}}
+        self.svc()["networks"] = {"default": None, "db": None}
+        self.assertTrue(self.check()["ok"], self.check())
+
+    def test_every_code_has_text(self):
+        from dac.core import i18n
+        for lang in i18n.LANGS:
+            for code in policy.VIOLATIONS | policy.WARNINGS:
+                self.assertIn(f"policy.{code}", i18n.CATALOGS[lang], (lang, code))
 
     def test_lan_allows_all_interfaces(self):
         self.svc()["ports"][0]["host_ip"] = "0.0.0.0"
