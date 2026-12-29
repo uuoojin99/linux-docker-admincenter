@@ -204,6 +204,7 @@ class Handler(socketserver.BaseRequestHandler):
 class BrokerServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 64   # 기본 5개면 동시에 여러 화면이 접속할 때 바로 거부된다
 
     def __init__(self, path, *, allowed_uids, docker, settings, audit=None):
         if os.path.exists(path):

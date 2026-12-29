@@ -23,7 +23,10 @@ def _connect(path, timeout):
 def call(action, params=None, *, path=DEFAULT_SOCK, timeout=660):
     s = _connect(path, timeout)
     try:
-        s.sendall((json.dumps({"action": action, "params": params or {}}) + "\n").encode())
+        try:
+            s.sendall((json.dumps({"action": action, "params": params or {}}) + "\n").encode())
+        except (BrokenPipeError, ConnectionResetError):
+            pass   # 중개 서비스가 먼저 거부하고 닫음: 보낸 이유를 읽는다
         f = s.makefile("rb")
         line = f.readline()
     finally:

@@ -151,6 +151,7 @@ class FakeDocker:
 
         class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             daemon_threads = True
+            request_queue_size = 64
 
         if os.path.exists(path):
             os.unlink(path)
