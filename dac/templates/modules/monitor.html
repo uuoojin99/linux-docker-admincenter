@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="module-head"><h1>{{ t('module.monitor.name') }}</h1><button type="button" class="btn small-btn" id="refresh">{{ t('common.refresh') }}</button></div>
+<p class="lead">{{ t('module.monitor.desc') }}</p>
+<div id="monitor" aria-live="polite"><p class="muted">{{ t('common.loading') }}</p></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/monitor.js') }}"></script>{% endblock %}

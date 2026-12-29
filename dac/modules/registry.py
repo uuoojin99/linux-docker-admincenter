@@ -21,6 +21,7 @@ MODULES: tuple[Module, ...] = (
     Module("create", "plus", "/create", "home"),
     Module("backups", "save", "/backups", "file"),
     Module("problems", "check-shield", "/problems", "tool"),
+    Module("monitor", "cpu", "/monitor", "home"),
     Module("dashboard", "gauge", "/dashboard", "home"),
     Module("containers", "package", "/containers", "sys"),
     Module("images", "archive", "/images", "file"),

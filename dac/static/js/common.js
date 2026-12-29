@@ -496,7 +496,19 @@ window.DAC = (() => {
       el("div", { class: "field" }, el("label", { for: "up-zip" }, t("upload.zip")), pickZip), msg, next);
   }
 
-  return { uploadBox, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+  // 모든 화면의 메뉴에 확인하지 않은 알림 수를 보여 준다
+  async function alertBadge() {
+    const a = document.querySelector('#sidebar a[href="/monitor"] .nav-text');
+    if (!a) return;
+    let n = 0;
+    try { n = (await getJSON("/api/alerts/count")).data.alerts; } catch (e) { return; }   // 배지 때문에 화면에 오류를 띄우지 않는다
+    a.querySelector(".nav-count")?.remove();
+    if (n) a.append(" ", el("span", { class: "nav-count", title: t("alert.count", { n }) }, String(n)));
+  }
+  alertBadge();
+  setInterval(() => { if (!document.hidden) alertBadge(); }, 60000);
+
+  return { alertBadge, uploadBox, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.

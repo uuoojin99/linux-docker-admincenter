@@ -481,6 +481,26 @@ html.nav-collapsed .nav-item.active::before { left: -7px; }
   .logo { display: grid; width: 26px; height: 26px; }
 }
 
+/* 모니터링 */
+.chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .75rem; }
+.chart-grid .card { margin: 0; min-width: 0; overflow: hidden; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; }
+.chart-head h3 { margin: 0; }
+.chart-now { font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-area svg { display: block; max-width: 100%; touch-action: pan-y; }
+.chart-area text { fill: var(--muted); font-size: 11px; }
+.chart-area .grid { stroke: var(--border); stroke-width: 1; }
+.chart-area .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.chart-area .dot { fill: var(--accent); stroke: var(--card); stroke-width: 1; }
+.chart-area .cross { stroke: var(--muted); stroke-width: 1; }
+.chart-tip { min-height: 1.4em; font-size: .85rem; color: var(--muted); }
+.chart-tip b { color: var(--fg); }
+.alert-on { border-left-color: var(--danger); }
+.alert-old { border-left-color: var(--border); }
+.nav-count { background: var(--danger); color: var(--card); border-radius: 99px; padding: 0 .45rem; font-size: .75rem; font-weight: 600; }
+.link-btn { border: 0; padding: 0; background: none; color: var(--accent); }
+button.seg-item { white-space: nowrap; flex: none; width: auto; font: inherit; border: 0; background: none; color: inherit; cursor: pointer; }
+
 textarea.code { font-family: ui-monospace, monospace; font-size: .9rem; width: 100%; }
 
 /* 서비스 만들기 */
