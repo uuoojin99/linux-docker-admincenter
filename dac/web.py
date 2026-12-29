@@ -1,0 +1,73 @@
+"""DAC 웹 앱 (Flask).
+
+계층
+  화면   : dac/templates, dac/static
+  요청   : dac/modules/<id>/__init__.py (라우트), service.py (업무 로직)
+  보안   : dac/core/auth.py, audit.py, ops.py
+  root   : broker/ → dac/engine. 이 프로세스는 도커 소켓에 닿지 않고 ops 로만 요청한다.
+"""
+from __future__ import annotations
+
+import importlib
+from datetime import timedelta
+
+from flask import Flask, jsonify, render_template, request
+from werkzeug.exceptions import HTTPException
+
+from dac.core import admins, auth, i18n, ops, sessions
+from dac.core.config import VERSION, secret_key
+from dac.core.target import BrokerError
+from dac.modules.registry import BY_ID, MODULES
+
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+       "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+
+
+def create_app(config: dict | None = None) -> Flask:
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=secret_key(),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Strict",
+        SESSION_COOKIE_NAME="dac_session",
+        PERMANENT_SESSION_LIFETIME=timedelta(seconds=auth.MAX_AGE),
+        MAX_CONTENT_LENGTH=1024 * 1024,   # 파일 올리기(5단계)는 그 화면에서 따로 정한다
+        JSON_AS_ASCII=False,
+    )
+    app.config.update(config or {})
+    for bp in (i18n.bp, auth.bp, sessions.bp, admins.bp):
+        app.register_blueprint(bp)
+    for m in MODULES:
+        app.register_blueprint(importlib.import_module(f"dac.modules.{m.id}").bp)
+    app.before_request(auth.guard)
+    app.register_error_handler(HTTPException, _http_error)
+    app.register_error_handler(BrokerError, ops.broker_error)
+
+    @app.context_processor
+    def inject():
+        lang = i18n.get_lang()
+        return {"t": i18n.t, "lang": lang, "other_lang": "en" if lang == "ko" else "ko",
+                "catalog": i18n.CATALOGS[lang], "csrf_token": auth.csrf_token, "current_user": auth.current_user(),
+                "modules": MODULES, "module_by_id": BY_ID, "version": VERSION}
+
+    @app.after_request
+    def security_headers(resp):
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Content-Security-Policy"] = CSP
+        return resp
+
+    return app
+
+
+def _http_error(exc: HTTPException):
+    if exc.code is not None and exc.code < 400:   # 주소 끝 / 이동 등
+        return exc
+    code = exc.code or 500
+    key = f"error.{code}" if code in (400, 401, 403, 404, 405, 413) else "error.500"
+    msg = i18n.t(key)
+    if request.path.startswith("/api/"):
+        return jsonify(ok=False, code=key, detail=None, error=msg), code
+    return render_template("error.html", status=code, message=msg, detail=exc.description if code == 400 else ""), code

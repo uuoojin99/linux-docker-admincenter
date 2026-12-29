@@ -1,0 +1,376 @@
+"use strict";
+// DAC 공통 프론트엔드 유틸리티.
+// - 모든 값은 textContent 로만 삽입한다 (innerHTML 미사용 → XSS 방지).
+// - 문자열은 DAC.t(key, vars) 로만 표시한다 (서버와 같은 번역 카탈로그 사용).
+// - POST 등 변경 요청은 DAC.send() 가 CSRF 토큰을 자동으로 붙인다.
+
+window.DAC = (() => {
+  const catalog = JSON.parse(document.getElementById("i18n-data").textContent);
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+
+  function t(key, vars = {}) {
+    let s = catalog[key];
+    if (s === undefined) return key;
+    if (typeof s === "string") s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+    return s;
+  }
+
+  function el(tag, attrs = {}, ...children) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") e.className = v; else e.setAttribute(k, v);
+    }
+    for (const c of children.flat()) {
+      if (c == null) continue;
+      e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return e;
+  }
+
+  const chip = (text, kind) => el("span", { class: `chip ${kind}` }, text);
+
+  async function request(url, opts = {}) {
+    const headers = { Accept: "application/json", ...(opts.headers || {}) };
+    if (opts.method && opts.method !== "GET") { headers["X-CSRF-Token"] = csrf; }
+    const r = await fetch(url, { credentials: "same-origin", ...opts, headers });
+    if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname); throw new Error(t("error.401")); }
+    let body = null;
+    try { body = await r.json(); } catch (_) { /* 본문 없음 */ }
+    if (!r.ok) {
+      const msg = (body && body.error) || t("error.500");
+      const err = new Error(body && typeof body.detail === "string" && body.detail ? `${msg} (${body.detail})` : msg);
+      err.status = r.status; err.code = body && body.code; err.detail = body && body.detail;
+      throw err;
+    }
+    return body;
+  }
+
+  const getJSON = (url) => request(url);
+  const send = (url, method, data) =>
+    request(url, { method, body: JSON.stringify(data ?? {}), headers: { "Content-Type": "application/json" } });
+
+  function showError(err) {
+    const p = document.getElementById("error");
+    if (!p) return;
+    p.textContent = t("common.error", { msg: err.message });
+    p.classList.remove("hidden");
+  }
+
+  // ------------------------------------------------------------ 숫자 포맷 (IEC 단위)
+  const UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+  const fmt = {
+    bytes(n) {
+      if (n == null) return "-";
+      let i = 0, v = n;
+      while (v >= 1024 && i < UNITS.length - 1) { v /= 1024; i++; }
+      return `${v.toFixed(v < 10 && i ? 1 : 0)} ${UNITS[i]}`;
+    },
+    rate(n) { return `${fmt.bytes(n)}/s`; },
+    pct(p) { return p == null ? "-" : `${Number(p).toFixed(1)}%`; },
+    duration(sec) {
+      const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+      return d ? t("time.dhm", { d, h, m }) : h ? t("time.hm", { h, m }) : t("time.m", { m });
+    },
+  };
+
+  // ------------------------------------------------------------ 상단 사용자·설정 메뉴
+  function initUserMenu() {
+    const menu = document.getElementById("user-menu");
+    if (!menu) return;
+    document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open = false; });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") menu.open = false; });
+  }
+  initUserMenu();
+
+  // ------------------------------------------------------------ 알림(toast)
+  function toast(message, kind = "ok", detail = null) {
+    let box = document.getElementById("toasts");
+    if (!box) { box = el("div", { id: "toasts", "aria-live": "polite" }); document.body.append(box); }
+    const item = el("div", { class: `toast ${kind}`, role: kind === "fail" ? "alert" : "status" },
+      el("b", {}, message), detail ? el("pre", {}, detail) : null);
+    const close = el("button", { type: "button", class: "toast-close", "aria-label": t("common.close") }, "×");
+    close.addEventListener("click", () => item.remove());
+    item.prepend(close);
+    box.append(item);
+    setTimeout(() => item.remove(), kind === "fail" ? 15000 : 7000);
+  }
+
+  // 변경 요청 실행 → 결과 알림(실행된 명령 표시) → 성공 시 after() 호출
+  async function act(promise, after) {
+    try {
+      const r = await promise;
+      toast(t("common.done"), "ok", r && r.commands && r.commands.length ? r.commands.map((c) => "# " + c).join("\n") : null);
+      if (after) await after();
+      return r;
+    } catch (err) {
+      toast(t("common.failed"), "fail", err.message);
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------ 입력 대화상자
+  // fields: [{name, label, type: text|password|number|select|multi|checkbox|textarea,
+  //           value, options:[{value,label}], required, placeholder, help, attrs}]
+  // 반환: Promise<값 객체 | null(취소)>
+  // live(values, form) → Node|string|Promise: 입력이 바뀔 때마다 대화상자 아래쪽 미리보기 영역을 갱신
+  function form({ title, intro = null, fields, submit = t("common.save"), danger = false, validate = null, live = null, noCancel = false, wide = false }) {
+    return new Promise((resolve) => {
+      const dlg = el("dialog", { class: wide ? "form-dialog wide" : "form-dialog" });
+      const errBox = el("p", { class: "error hidden", role: "alert" });
+      const inputs = {};
+      const rows = fields.map((f) => {
+        const id = `f-${f.name}-${Math.random().toString(36).slice(2, 7)}`;
+        let input;
+        if (f.type === "select" || f.type === "multi") {
+          input = el("select", { id, ...(f.type === "multi" ? { multiple: "", size: String(Math.min(8, f.options.length || 1)) } : {}) },
+            f.options.map((o) => {
+              const opt = el("option", { value: o.value }, o.label ?? o.value);
+              const sel = f.type === "multi" ? (f.value || []).includes(o.value) : String(f.value ?? "") === String(o.value);
+              if (sel) opt.selected = true;
+              return opt;
+            }));
+        } else if (f.type === "checkbox") {
+          input = el("input", { id, type: "checkbox" });
+          input.checked = !!f.value;
+        } else if (f.type === "textarea") {
+          input = el("textarea", { id, rows: "3" });
+          input.value = f.value ?? "";
+        } else {
+          input = el("input", { id, type: f.type || "text", autocomplete: f.type === "password" ? "new-password" : "off" });
+          input.value = f.value ?? "";
+        }
+        for (const [k, v] of Object.entries(f.attrs || {})) input.setAttribute(k, v);
+        if (f.placeholder) input.placeholder = f.placeholder;
+        if (f.required) input.required = true;
+        inputs[f.name] = input;
+        if (f.type === "checkbox") {
+          return el("div", { class: "field check" }, el("label", { for: id }, input, " ", f.label),
+            f.help ? el("small", { class: "muted" }, f.help) : null);
+        }
+        let control = input;
+        return el("div", { class: "field" }, el("label", { for: id }, f.label, f.required ? " *" : ""), control,
+          f.help ? el("small", { class: "muted" }, f.help) : null);
+      });
+      const ok = el("button", { type: "submit", class: `btn ${danger ? "danger-solid" : "primary"}` }, submit);
+      const cancel = el("button", { type: "button", class: "btn" }, t("common.cancel"));
+      const f = el("form", { method: "dialog" }, el("h2", {}, title),
+        intro ? (intro instanceof Node ? intro : el("p", { class: danger ? "warn-text" : "muted" }, intro)) : null,
+        ...rows, live ? el("div", { class: "live-preview", "aria-live": "polite" }) : null,
+        errBox, el("div", { class: "dialog-actions" }, ...(noCancel ? [ok] : [cancel, ok])));
+      dlg.append(f);
+      document.body.append(dlg);
+      const values = () => {
+        const out = {};
+        for (const fl of fields) {
+          const i = inputs[fl.name];
+          if (fl.type === "checkbox") out[fl.name] = i.checked;
+          else if (fl.type === "multi") out[fl.name] = [...i.selectedOptions].map((o) => o.value);
+          else out[fl.name] = i.value.trim ? (fl.type === "password" ? i.value : i.value.trim()) : i.value;
+        }
+        return out;
+      };
+      const finish = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+      f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = values();
+        for (const fl of fields) {
+          if (fl.required && fl.type !== "checkbox" && (v[fl.name] === "" || (Array.isArray(v[fl.name]) && !v[fl.name].length))) {
+            errBox.textContent = t("common.required", { field: fl.label }); errBox.classList.remove("hidden"); return;
+          }
+        }
+        const msg = validate ? validate(v) : null;
+        if (msg) { errBox.textContent = msg; errBox.classList.remove("hidden"); return; }
+        finish(v);
+      });
+      cancel.addEventListener("click", () => finish(null));
+      dlg.addEventListener("cancel", (e) => { e.preventDefault(); finish(null); });
+      if (live) {
+        const box = f.querySelector(".live-preview");
+        let seq = 0;
+        const update = async () => {
+          const my = ++seq;
+          try {
+            const r = await live(values(), f);
+            if (my === seq) box.replaceChildren(r ?? "");
+          } catch (err) { if (my === seq) box.replaceChildren(el("span", { class: "error" }, err.message)); }
+        };
+        f.addEventListener("input", update);
+        f.addEventListener("change", update);
+        update();
+      }
+      dlg.showModal();
+      const first = Object.values(inputs)[0];
+      if (first) first.focus();
+    });
+  }
+
+  // 위험한 작업: 대상 이름을 직접 입력해야 진행 (extra: 추가 입력 항목)
+  function confirmTyped({ title, message, expect, submit, extra = [] }) {
+    return form({
+      title, intro: message, danger: true, submit: submit || t("common.delete"),
+      fields: [...extra, { name: "confirm", label: t("common.type_to_confirm", { name: expect }), required: true,
+                           attrs: { autocomplete: "off", spellcheck: "false" } }],
+      validate: (v) => (v.confirm !== expect ? t("common.confirm_mismatch") : null),
+    });
+  }
+
+  function confirmSimple(title, message, submit, danger = false) {
+    return form({ title, intro: message, fields: [], submit, danger }).then((v) => v !== null);
+  }
+
+  // 표 정렬 도우미
+  function sortBy(arr, key, dir) {
+    return arr.slice().sort((a, b) => {
+      const x = a[key], y = b[key];
+      const r = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
+      return dir === "desc" ? -r : r;
+    });
+  }
+
+  const fmtTime = (sec) => sec ? new Date(sec * 1000).toLocaleString(document.documentElement.lang === "ko" ? "ko-KR" : "en-US", { hour12: false }) : "-";
+
+  // ------------------------------------------------------------ 클립보드 복사 (http 에서도 동작하도록 대체 경로 포함)
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+    } catch (_) { /* 대체 경로 사용 */ }
+    const ta = el("textarea", { class: "offscreen", readonly: "" });
+    ta.value = text; document.body.append(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  // ------------------------------------------------------------ ?q= 로 화면의 필터 입력란 채우기 (통합 검색에서 이동)
+  (() => {
+    const q = new URLSearchParams(location.search).get("q");
+    const input = document.querySelector("input[data-url-filter]");
+    if (!q || !input) return;
+    input.value = q.slice(0, 100);
+    // 검색 결과가 기본 필터(예: 일반 사용자만)에 가려지지 않도록 지정된 체크박스를 끈다
+    const off = input.dataset.urlUncheck && document.querySelector(input.dataset.urlUncheck);
+    if (off) off.checked = false;
+  })();
+
+  // ------------------------------------------------------------ 화면 설정 쿠키 (서버가 첫 화면부터 적용 → 깜빡임 없음)
+  function setPref(name, value) {
+    document.cookie = `${name}=${value}; path=/; max-age=31536000; SameSite=Strict`;
+  }
+
+  // ------------------------------------------------------------ 다크 모드 (쿠키 dac_theme, 없으면 시스템 설정)
+  (function themeToggle() {
+    const btn = document.getElementById("theme-toggle");
+    if (!btn) return;
+    const root = document.documentElement;
+    const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : !!(media && media.matches));
+    const render = () => {
+      const dark = isDark();
+      btn.classList.toggle("is-dark", dark);
+      btn.setAttribute("aria-pressed", String(dark));
+      btn.querySelector(".theme-label").textContent = dark ? btn.dataset.light : btn.dataset.dark;
+      const tip = dark ? btn.dataset.toLight : btn.dataset.toDark;
+      btn.title = tip; btn.setAttribute("aria-label", tip);
+    };
+    btn.addEventListener("click", () => {
+      const next = isDark() ? "light" : "dark";
+      root.dataset.theme = next;
+      setPref("dac_theme", next);
+      render();
+    });
+    if (media && media.addEventListener) media.addEventListener("change", render);
+    render();
+  })();
+
+  // ------------------------------------------------------------ 왼쪽 메뉴 접기·펴기 (쿠키 dac_nav)
+  (function navToggle() {
+    const btn = document.getElementById("nav-toggle");
+    if (!btn) return;
+    const root = document.documentElement;
+    btn.addEventListener("click", () => {
+      const collapsed = root.classList.toggle("nav-collapsed");
+      setPref("dac_nav", collapsed ? "collapsed" : "open");
+      const tip = collapsed ? btn.dataset.expand : btn.dataset.collapse;
+      btn.setAttribute("aria-expanded", String(!collapsed));
+      btn.title = tip; btn.setAttribute("aria-label", tip);
+    });
+  })();
+
+  // ------------------------------------------------------------ 휴대폰: 왼쪽 메뉴 서랍 (☰ 로 열고, ✕·바깥·Esc 로 닫기)
+  (function navDrawer() {
+    const openBtn = document.getElementById("nav-open");
+    const nav = document.getElementById("sidebar");
+    const backdrop = document.getElementById("nav-backdrop");
+    if (!openBtn || !nav || !backdrop) return;
+    const root = document.documentElement;
+    const set = (open) => {
+      root.classList.toggle("nav-drawer", open);
+      backdrop.hidden = !open;
+      openBtn.setAttribute("aria-expanded", String(open));
+      if (open) (nav.querySelector(".nav-item.active") || nav.querySelector(".nav-item"))?.focus();
+      else if (nav.contains(document.activeElement)) openBtn.focus();
+    };
+    openBtn.addEventListener("click", () => set(true));
+    document.getElementById("nav-close")?.addEventListener("click", () => set(false));
+    backdrop.addEventListener("click", () => set(false));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("nav-drawer")) set(false); });
+    window.matchMedia("(min-width: 769px)").addEventListener?.("change", (m) => { if (m.matches) set(false); });
+  })();
+
+  // ------------------------------------------------------------ 모달: 배경(바깥) 클릭으로 닫기
+  // 취소 버튼·Esc 와 같게 처리한다: cancel 이벤트를 보내므로 입력 대화상자는 '취소'(null)로 끝난다.
+  // 안쪽에서 눌러 바깥에서 뗀 경우(글자 선택 끌기)는 닫지 않는다.
+  (function backdropClose() {
+    let downOn = null;
+    const outside = (dlg, e) => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    document.addEventListener("mousedown", (e) => {
+      const d = e.target;
+      downOn = d instanceof HTMLDialogElement && d.open && outside(d, e) ? d : null;
+    });
+    document.addEventListener("click", (e) => {
+      const d = e.target;
+      const ok = d === downOn && d instanceof HTMLDialogElement && d.open && e.detail > 0 && outside(d, e);
+      downOn = null;
+      if (!ok) return;
+      if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close();
+    });
+  })();
+
+  // 다른 화면에서 넘겨받은 값 (?key=…): 읽고 주소에서 지운다 (새로고침해도 대화상자가 다시 열리지 않게)
+  function takeParam(...keys) {
+    const u = new URL(location.href);
+    for (const k of keys) {
+      const v = u.searchParams.get(k);
+      if (v) {
+        u.searchParams.delete(k);
+        history.replaceState(null, "", u.pathname + (u.search || "") + u.hash);
+        return { key: k, value: v };
+      }
+    }
+    return null;
+  }
+
+  return { t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+})();
+
+// 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.
+(function () {
+  const reset = (f) => {
+    delete f.dataset.sent;
+    f.querySelectorAll("button[type=submit]").forEach((b) => { b.disabled = false; });
+  };
+  document.addEventListener("submit", (e) => {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement) || !f.classList.contains("submit-once")) return;
+    if (f.dataset.sent) { e.preventDefault(); return; }
+    f.dataset.sent = "1";
+    setTimeout(() => f.querySelectorAll("button[type=submit]").forEach((b) => { b.disabled = true; }), 0);
+    setTimeout(() => reset(f), 15000);   // 응답이 오지 않으면 다시 보낼 수 있게
+  });
+  // 뒤로 가기로 돌아온 화면(bfcache)은 다시 제출할 수 있게
+  window.addEventListener("pageshow", () => document.querySelectorAll("form.submit-once").forEach(reset));
+})();
