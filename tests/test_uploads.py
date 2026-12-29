@@ -119,7 +119,7 @@ class Accept(unittest.TestCase):
             host = SimpleNamespace(path=lambda p: t + p)
             os.makedirs(t + sj.STACKS)
             tpl, up = catalog.load("app-java"), Upload(make({"WEB-INF/web.xml": "<x/>", "hello.jsp": "hi", "Dockerfile": "FROM evil"}))
-            meta = {"name": "j", **sj._app_meta(tpl, {"entry": None, "port": None}, up)} if hasattr(sj, "_app_meta") else {"name": "j", "uploaded": True}
+            meta = {"name": "j", **sj.app_info(up, {"entry": None, "port": None}, tpl)}
             sj.copy_files(host, meta, tpl, up)
             d = sj._stack_dir(host, "j")
             self.assertEqual(sorted(os.listdir(d + "/app/src")), ["Dockerfile", "WEB-INF", "hello.jsp"])
