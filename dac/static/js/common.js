@@ -258,6 +258,12 @@ window.DAC = (() => {
     document.cookie = `${name}=${value}; path=/; max-age=31536000; SameSite=Strict`;
   }
 
+  // 전문가 화면: 메뉴에 도커 관리 화면을 함께 보여 준다
+  document.getElementById("expert-toggle")?.addEventListener("change", (e) => {
+    setPref("dac_expert", e.target.checked ? "on" : "off");
+    location.reload();
+  });
+
   // ------------------------------------------------------------ 다크 모드 (쿠키 dac_theme, 없으면 시스템 설정)
   (function themeToggle() {
     const btn = document.getElementById("theme-toggle");
@@ -354,7 +360,50 @@ window.DAC = (() => {
     return null;
   }
 
-  return { t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+  // ------------------------------------------------------------ 오래 걸리는 작업의 진행 상황
+  // box 에 단계와 자세한 기록을 보여 주고, 끝나면 onDone(job) 을 부른다. 화면을 닫아도 작업은 계속된다.
+  async function watchJob(box, id, onDone = null) {
+    const title = el("h2", { "aria-live": "polite" }, t(`job.kind.${id.kind || "any"}`));
+    const step = el("p", { "aria-live": "polite" }, t("job.queued"));
+    const bar = el("progress", {});
+    const log = el("pre", { class: "job-log" });
+    const keep = el("p", { class: "muted small" }, t("job.keep_going"));
+    box.replaceChildren(el("section", { class: "card" }, title, step, bar, keep,
+      el("details", {}, el("summary", {}, t("job.details")), log)));
+    let offset = 0, misses = 0;
+    for (;;) {
+      let j;
+      try {
+        j = (await getJSON(`/api/jobs/${encodeURIComponent(id.job)}?offset=${offset}`)).data;
+        misses = 0;
+      } catch (err) {   // 잠깐 끊긴 것이면 계속 기다린다
+        if (++misses > 20) throw err;
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      title.textContent = t(`job.kind.${j.kind}`);
+      if (j.log) { log.append(j.log); log.scrollTop = log.scrollHeight; }
+      const more = j.offset > offset;
+      offset = j.offset;
+      if (j.state === "queued" || j.state === "running") {
+        if (j.step) step.textContent = t(`job.step.${j.step}`);
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+      if (more) continue;   // 남은 기록까지 읽는다
+      bar.remove();
+      keep.remove();
+      const ok = j.state === "success";
+      step.className = ok ? "" : "error";
+      const left = j.result && j.result.not_restarted || [];
+      step.textContent = ok ? t(left.length ? "job.done_partly" : "job.done", { names: left.join(", ") }) : t(`job.error.${j.code}`);
+      if (!ok && j.detail) step.after(el("pre", {}, j.detail));
+      if (onDone) await onDone(j);
+      return j;
+    }
+  }
+
+  return { watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.

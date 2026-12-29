@@ -48,7 +48,7 @@ def create_app(config: dict | None = None) -> Flask:
         lang = i18n.get_lang()
         return {"t": i18n.t, "lang": lang, "other_lang": "en" if lang == "ko" else "ko",
                 "catalog": i18n.CATALOGS[lang], "csrf_token": auth.csrf_token, "current_user": auth.current_user(),
-                "modules": MODULES, "module_by_id": BY_ID, "version": VERSION}
+                "modules": MODULES, "expert": request.cookies.get("dac_expert") == "on", "module_by_id": BY_ID, "version": VERSION}
 
     @app.after_request
     def security_headers(resp):

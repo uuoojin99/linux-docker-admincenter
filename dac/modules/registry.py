@@ -14,10 +14,12 @@ class Module:
     icon: str
     path: str
     group: str   # 메뉴 아이콘 색 묶음 (style.css .nav-ic.g-*)
+    expert: bool = False   # 전문가 화면을 켰을 때만 메뉴에 나온다
 
 
 MODULES: tuple[Module, ...] = (
     Module("services", "server", "/", "home"),
+    Module("engine", "settings", "/engine", "sys", expert=True),
     Module("audit", "list", "/audit", "tool"),
 )
 BY_ID = {m.id: m for m in MODULES}

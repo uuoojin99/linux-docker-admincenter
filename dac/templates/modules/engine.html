@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="module-head"><h1>{{ t('module.engine.name') }}</h1>
+  <button class="btn small-btn" id="refresh" type="button">{{ t('common.refresh') }}</button></div>
+<p class="lead">{{ t('module.engine.desc') }}</p>
+<div id="job"></div>
+<div id="engine"><p class="muted">{{ t('common.loading') }}</p></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/engine.js') }}"></script>{% endblock %}

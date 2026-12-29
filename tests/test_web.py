@@ -282,6 +282,10 @@ class Texts(unittest.TestCase):
                     for k in re.findall(r"""\b(?:t|bad)\(\s*["']([a-z_]+\.[a-z0-9_.]*[a-z0-9_])["']\s*[,)]""", text):
                         if k not in ko:
                             missing.add((f, k))
+                    if f.endswith(".js"):   # t(조건 ? "a.b" : "c.d") 처럼 바로 적지 않은 것도 찾는다
+                        for k in re.findall(r"""["'`]([a-z_]+\.[a-z0-9_.]*[a-z0-9_])["'`]""", text):
+                            if k.split(".")[0] in {x.split(".")[0] for x in ko} and k not in ko:
+                                missing.add((f, k))
         self.assertEqual(missing, set())
         for m in MODULES:
             for k in (f"module.{m.id}.name", f"module.{m.id}.desc"):

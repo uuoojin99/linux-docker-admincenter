@@ -13,7 +13,7 @@ from .i18n import t
 from .target import BrokerError
 
 DENIED = {"policy_denied", "invalid_param", "unknown_action", "forbidden_peer", "bad_request", "request_too_large"}
-STATUS = {"broker_unavailable": 503, "docker_unavailable": 503, "busy": 503, "invalid_param": 400, "bad_request": 400,
+STATUS = {"job_busy": 409, "job_not_found": 404, "broker_unavailable": 503, "docker_unavailable": 503, "busy": 503, "invalid_param": 400, "bad_request": 400,
           "request_too_large": 413, "policy_denied": 403, "unknown_action": 403, "forbidden_peer": 403}
 
 
