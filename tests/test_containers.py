@@ -236,6 +236,30 @@ class Allow(Base):
         self.assertTrue(self.call("docker_image.remove", image="nginx:1.27", confirm="nginx:1.27")["ok"])
 
 
+class QuietLog(unittest.TestCase):
+    """실제 도커에서 찾은 결함: 새 줄이 없는 로그를 보다가 닫으면 internal_error 로 기록됐다."""
+
+    def test_close_while_waiting(self):
+        import socket
+        from dac.engine.dockerapi import Stream, UnixHTTPConnection
+        with tempfile.TemporaryDirectory() as d, socket.socket(socket.AF_UNIX) as s:
+            s.bind(d + "/s")
+            s.listen()
+
+            def serve():
+                c, _ = s.accept()
+                c.recv(9999)
+                c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nb\r\n\x01\0\0\0\0\0\0\x03hi\n\r\n")
+                c.recv(1)   # 상대가 끊을 때까지 조용히 있는다
+                c.close()
+            threading.Thread(target=serve, daemon=True).start()
+            conn = UnixHTTPConnection(d + "/s", timeout=5)
+            conn.request("GET", "/")
+            st = Stream(conn, conn.getresponse())
+            threading.Timer(0.2, st.close).start()
+            self.assertEqual(list(Docker.iter_log_lines(st, False)), [("stdout", "hi")])
+
+
 class Pull(Base):
     def pull(self, ref="redis:7"):
         h = FakeHost(os.path.join(self.dir, "root"), installed={"docker-ce": "1"})

@@ -81,7 +81,7 @@ class Stream:
         self.closed = True
         try:
             self.conn.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
+        except (OSError, AttributeError):   # 응답이 Connection: close 면 sock 이 이미 없다
             pass
         try:
             self.conn.close()
@@ -241,8 +241,8 @@ class Docker:
         while True:
             try:
                 chunk = stream.read1(65536)
-            except (OSError, ValueError, http.client.HTTPException):
-                chunk = b""
+            except (OSError, ValueError, AttributeError, http.client.HTTPException):
+                chunk = b""   # 읽는 중에 다른 스레드가 닫으면 http.client 가 AttributeError 를 낸다
             if not chunk:
                 break
             if tty:
