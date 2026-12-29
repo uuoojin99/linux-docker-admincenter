@@ -24,11 +24,13 @@ def overview() -> dict:
     try:
         engine = ops.query("docker_engine.status")["data"]
         if not engine["running"]:
-            return {"state": "docker_missing" if engine["reason"] == "not_found" else "docker_stopped", "services": []}
+            return {"state": "docker_missing" if engine["reason"] == "not_found" else "docker_stopped", "services": [], "stacks": []}
         rows = ops.query("docker_container.list")["data"]
+        stacks = ops.query("docker_stack.list")["data"]
     except BrokerError as exc:
         if exc.code == "broker_unavailable":
-            return {"state": "broker_down", "services": []}
+            return {"state": "broker_down", "services": [], "stacks": []}
         detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
-        return {"state": "docker_error", "services": [], "error": f"{exc.code}: {detail}"}
-    return {"state": "ready", "engine": engine.get("engine"), "services": group(rows)}
+        return {"state": "docker_error", "services": [], "stacks": [], "error": f"{exc.code}: {detail}"}
+    mine = {s["name"] for s in stacks}
+    return {"state": "ready", "engine": engine.get("engine"), "stacks": stacks, "services": group([c for c in rows if c.get("stack") not in mine])}

@@ -481,6 +481,28 @@ html.nav-collapsed .nav-item.active::before { left: -7px; }
   .logo { display: grid; width: 26px; height: 26px; }
 }
 
+/* 서비스 만들기 */
+.steps { display: flex; gap: .5rem; flex-wrap: wrap; list-style: none; padding: 0; margin: .5rem 0 1rem; counter-reset: s; }
+.steps li { counter-increment: s; color: var(--muted); font-size: .85rem; padding: .2rem .75rem; border-radius: 99px; border: 1px solid var(--border); background: var(--card); }
+.steps li::before { content: counter(s) ". "; }
+.steps li.on { color: #fff; background: var(--primary); border-color: var(--primary); }
+.steps li.done { color: var(--primary); border-color: var(--primary); }
+#create h2:focus { outline: none; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .75rem; }
+.choice { display: flex; flex-direction: column; gap: .25rem; min-height: 6rem; padding: 1rem; text-align: left; font: inherit; color: var(--fg);
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.choice b { font-size: 1.1rem; }
+.choice span { color: var(--muted); font-size: .9rem; }
+.choice:hover, .choice:focus-visible { border-color: var(--primary); }
+.diagram { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin: .75rem 0 1rem; }
+.diagram .box { border: 1px solid var(--border); border-radius: 8px; padding: .4rem .75rem; }
+.diagram .arrow { color: var(--muted); }
+.btn.big { font-size: 1.05rem; padding: .6rem 1.4rem; }
+.addr { font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
+.svc-card { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: .75rem; }
+.svc-card h2 { margin: 0 0 .25rem; }
+.svc-card p { margin: 0; }
+
 /* 작업 진행 상황 */
 progress { width: 100%; accent-color: var(--accent); }
 .log-err { color: var(--danger); }

@@ -436,7 +436,20 @@ window.DAC = (() => {
     });
   }
 
-  return { button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+  // 데이터베이스 접속 정보. 비밀번호는 '보기'를 눌렀을 때만 가져온다
+  function secretBox(name) {
+    const area = el("div", { class: "spaced-top" });
+    const load = button(t("secret.show"), async () => {
+      const d = (await send(`/api/stacks/${encodeURIComponent(name)}/secret`, "POST", {})).data;
+      const row = (k, v) => v ? [el("dt", {}, t(`secret.${k}`)), el("dd", {}, el("code", {}, v))] : [];
+      const copy = button(t("secret.copy"), async (b) => { b.textContent = t(await copyText(d.password) ? "secret.copied" : "secret.copy_failed"); });
+      area.replaceChildren(el("dl", { class: "kv" }, row("user", d.user), row("database", d.database), row("password", d.password)), el("div", { class: "toolbar spaced-top" }, copy));
+    }, "");
+    area.append(load);
+    return area;
+  }
+
+  return { secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.
