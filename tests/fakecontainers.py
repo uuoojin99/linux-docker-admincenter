@@ -115,6 +115,12 @@ class StatefulDocker(FakeDocker):
                 return 409, {"message": "Conflict"}
             self.created.append(body)
             return 201, {"Id": self.add(query["name"], "created", body["Image"], labels=body["Labels"]), "Warnings": []}
+        m = re.match(r"^/containers/([^/]+)/stats$", path)
+        if m:
+            self.ticks = getattr(self, "ticks", 0) + 1
+            return 200, {"cpu_stats": {"cpu_usage": {"total_usage": 10 * self.ticks}, "system_cpu_usage": 100 * self.ticks}, "memory_stats": {"usage": 100, "stats": {"inactive_file": 30}}}
+        if path == "/events":
+            return 200, {"Type": "container", "Action": "die", "timeNano": 1_800_000_000_000_000_000, "Actor": {"Attributes": {"name": "db", "exitCode": "1", "env": SECRET}}}
         m = re.match(r"^/containers/([^/]+)(?:/(\w+))?$", path)
         if m and m.group(2) != "logs":
             return self._container(method, m.group(1), m.group(2), query, body)

@@ -199,6 +199,27 @@ class Docker:
     def distribution(self, ref):
         return self.request("GET", f"/distribution/{urllib.parse.quote(ref, safe='/:@')}/json")
 
+    def stats(self, ref):
+        """지금 값 한 번. one-shot 이면 도커가 1초 동안 기다리지 않는다."""
+        return self.request("GET", f"/containers/{urllib.parse.quote(ref, safe='')}/stats", query={"stream": "0", "one-shot": "1"}, timeout=5)
+
+    def events(self, since, names):
+        """컨테이너 이벤트를 계속 낸다. 연결이 끊기면 끝난다."""
+        conn = self._conn(timeout=None)
+        try:
+            q = {"since": f"{since:.9f}", "filters": json.dumps({"type": ["container"], "event": list(names)})}
+            conn.request("GET", self._path("/events", q), headers={"Host": "docker"})
+            resp = conn.getresponse()
+            if resp.status >= 400:
+                raise DockerError(resp.status, _message(resp.read()))
+            for line in resp:
+                if line.strip():
+                    yield json.loads(line)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            raise DockerUnavailable(e) from None
+        finally:
+            conn.close()
+
     def pull(self, name, tag):
         """진행 상황(JSON 한 줄씩)을 낸다. 5분 동안 아무 소식이 없으면 실패로 본다."""
         conn = self._conn(timeout=300)

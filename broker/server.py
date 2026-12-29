@@ -15,12 +15,13 @@ import pwd
 import re
 import socket
 import socketserver
+import sqlite3
 import struct
 import sys
 import threading
 from datetime import datetime
 
-from dac.engine import actions
+from dac.engine import actions, metrics
 from dac.engine.dockerapi import Docker, DockerError, DockerUnavailable
 from dac.engine.hostinfo import Host
 from dac.engine.jobs import Store
@@ -254,14 +255,19 @@ def main(argv=None):
     ap.add_argument("--docker-sock", default="/var/run/docker.sock")
     ap.add_argument("--stacks-dir", default="/srv/dac/stacks")
     ap.add_argument("--jobs-dir", default="/var/lib/dac-broker/jobs")
+    ap.add_argument("--metrics-db", default=metrics.DB)
     a = ap.parse_args(argv)
     if os.geteuid() != 0:
         print("dac-broker: root 로 실행해야 합니다", file=sys.stderr)
         return 2
     pw = resolve_user(a.allow_user)
     srv = BrokerServer(a.socket, allowed_uids=[pw.pw_uid], docker=Docker(a.docker_sock),
-                       settings={"stacks_dir": a.stacks_dir}, group=pw.pw_gid, jobs=Store(a.jobs_dir))
+                       settings={"stacks_dir": a.stacks_dir, "metrics_db": a.metrics_db}, group=pw.pw_gid, jobs=Store(a.jobs_dir))
     print(f"dac-broker: {a.socket} 에서 {pw.pw_name}({pw.pw_uid}) 계정의 요청만 받습니다", file=sys.stderr, flush=True)
+    try:   # 지표를 쓰지 못해도 (디스크가 가득 참 등) 중개 서비스는 일해야 한다
+        metrics.Collector(srv.host, Docker(a.docker_sock), metrics.Store(a.metrics_db)).start()
+    except (OSError, sqlite3.Error) as e:
+        print(f"dac-broker: 지표를 모으지 않습니다: {e}", file=sys.stderr, flush=True)
     try:
         srv.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
