@@ -106,7 +106,8 @@ dac-broker   user: root  validates again, applies policy, writes journal
 | 위치 | 내용 |
 | --- | --- |
 | `/opt/dac` | 프로그램 (root 소유, 읽기 전용) |
-| `/var/lib/dac` | 관리자 계정, 감사 로그, 지표(SQLite), 작업 이력 |
+| `/var/lib/dac` | 관리자 계정, 감사 로그, 올린 파일 |
+| `/var/lib/dac-broker` | 작업 이력, 백업, 지표(SQLite). root 전용 |
 | `/srv/dac/stacks/<이름>` | 스택 파일과 이전 버전. root 소유, `dac`은 읽기만 |
 | `/etc/dac/policy.json` | 보안 정책과 예외. root만 수정 |
 
