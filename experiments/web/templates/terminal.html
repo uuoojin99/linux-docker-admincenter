@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}터미널{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/xterm/xterm.css">{% endblock %}
+{% block body %}
+<h1>컨테이너 터미널</h1>
+<p><label>컨테이너 <select id="container"></select></label>
+<button id="connect" type="button">접속</button> <button id="disconnect" type="button">끊기</button>
+<span id="status" class="muted"></span></p>
+<div id="term" class="term"></div>
+<script src="/static/csp-style-shim.js"></script>
+<script src="/static/vendor/xterm/xterm.js"></script>
+<script src="/static/containers.js"></script>
+<script src="/static/terminal.js"></script>
+{% endblock %}

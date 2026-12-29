@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>0단계 확인 실험</h1>
+<p>이 화면은 확인용 시제품입니다. 도커 작업은 모두 중개 서비스를 거칩니다.</p>
+<ul>
+<li><a href="/logs">실시간 로그 (SSE)</a></li>
+<li><a href="/terminal">컨테이너 터미널 (xterm.js, 엄격한 CSP)</a></li>
+<li><a href="/terminal?selftest=1">터미널 CSP 자체 점검 (도커 없이)</a></li>
+<li><a href="/mockup/">서비스 만들기 화면 시안</a></li>
+</ul>
+<p id="engine" class="muted">엔진 정보를 불러오는 중…</p>
+<script src="/static/index.js"></script>
+{% endblock %}

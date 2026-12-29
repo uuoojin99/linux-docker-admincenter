@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}DAC 0단계{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header><a href="/">DAC 0단계 시제품</a> · <a href="/logs">실시간 로그</a> · <a href="/terminal">터미널</a> · <a href="/mockup/">서비스 만들기 시안</a></header>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>

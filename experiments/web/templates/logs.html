@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}실시간 로그{% endblock %}
+{% block body %}
+<h1>실시간 로그</h1>
+<p><label>컨테이너 <select id="container"></select></label>
+<button id="start" type="button">보기</button> <button id="stop" type="button">멈추기</button>
+<span id="status" class="muted"></span></p>
+<pre id="log" class="log"></pre>
+<script src="/static/containers.js"></script>
+<script src="/static/logs.js"></script>
+{% endblock %}
