@@ -31,7 +31,7 @@ from .lockout import LOCK_SECONDS
 bp = Blueprint("auth", __name__)
 
 USERNAME_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
-MIN_PASSWORD_LEN = 10
+MIN_PASSWORD_LEN = 8
 IDLE_TIMEOUT = 30 * 60
 MAX_AGE = 8 * 3600
 OTP_PENDING_SECONDS = 5 * 60           # 비밀번호 확인 뒤 OTP 를 입력할 수 있는 시간

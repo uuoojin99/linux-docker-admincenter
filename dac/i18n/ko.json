@@ -122,7 +122,7 @@
  "auth.otp_restart": "처음부터 다시 로그인",
  "auth.otp_submit": "확인",
  "auth.password": "비밀번호",
- "auth.password_too_short": "비밀번호는 10자 이상이어야 합니다.",
+ "auth.password_too_short": "비밀번호는 8자 이상이어야 합니다.",
  "auth.signed_in_as": "로그인한 관리자",
  "auth.submit": "로그인",
  "auth.title": "로그인",

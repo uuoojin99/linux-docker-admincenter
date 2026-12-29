@@ -103,7 +103,7 @@ rm -rf "$APP.old"
 echo "== 5) 관리자 계정"
 if [ ! -s "$DATA/admins.json" ]; then
     if [ -t 0 ]; then
-        echo "웹에 로그인할 관리자 'admin' 의 비밀번호를 정하세요 (10자 이상)."
+        echo "웹에 로그인할 관리자 'admin' 의 비밀번호를 정하세요 (8자 이상)."
         /usr/local/bin/dac passwd admin || echo "나중에 만들려면: sudo dac passwd admin"
     else
         echo "관리자 계정을 만드세요: sudo dac passwd admin"

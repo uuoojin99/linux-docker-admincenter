@@ -122,7 +122,7 @@
  "auth.otp_restart": "Start over",
  "auth.otp_submit": "Verify",
  "auth.password": "Password",
- "auth.password_too_short": "Passwords must be at least 10 characters.",
+ "auth.password_too_short": "Passwords must be at least 8 characters.",
  "auth.signed_in_as": "Signed-in administrator",
  "auth.submit": "Sign in",
  "auth.title": "Sign in",
