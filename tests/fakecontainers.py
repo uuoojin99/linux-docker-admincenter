@@ -20,6 +20,10 @@ class StatefulDocker(FakeDocker):
         self.containers = {}
         self.fail = {}       # 이름 → (코드, 문구): 바꾸는 요청이 실패한다
         self.volumes = {}
+        self.networks = {}
+        self.cache = 500
+        for n, sub in (("bridge", "172.17.0.0/16"), ("host", None), ("none", None)):
+            self.network(n, sub, driver={"none": "null"}.get(n, n))
         self.created = []
         self.updated = []
         self.images = {}
@@ -45,6 +49,53 @@ class StatefulDocker(FakeDocker):
         self.containers[c["Id"]] = c
         return c["Id"]
 
+    def network(self, name, subnet=None, driver="bridge", labels=None):
+        self.networks[name] = {"Name": name, "Id": cid("net" + name), "Driver": driver, "Internal": False, "Labels": labels or {},
+                               "IPAM": {"Config": [{"Subnet": subnet}] if subnet else []}}
+
+    def add_volume(self, name, labels=None, options=None):
+        self.volumes[name] = {"Name": name, "Driver": "local", "Labels": labels, "Options": options, "CreatedAt": "2026-01-01T00:00:00Z"}
+
+    def _net_vol(self, method, path, query, body):
+        if path == "/system/df":
+            return 200, {"LayersSize": 1000 * len(self.images), "Images": [{**i, "SharedSize": 100} for i in self.images.values()],
+                         "Containers": [{"Id": c["Id"], "SizeRw": 7} for c in self.containers.values()],
+                         "Volumes": [{**v, "UsageData": {"Size": 42, "RefCount": 0}} for v in self.volumes.values()],
+                         "BuildCache": [{"ID": "x", "Size": self.cache, "InUse": False, "Shared": False}] if self.cache else []}
+        if path == "/build/prune":
+            got, self.cache = self.cache, 0
+            return 200, {"SpaceReclaimed": got}
+        if path == "/networks":
+            return 200, list(self.networks.values())
+        if path == "/volumes":
+            return 200, {"Volumes": list(self.volumes.values()) or None}
+        if path == "/networks/create":
+            self.network(body["Name"], ((body.get("IPAM") or {}).get("Config") or [{}])[0].get("Subnet"), labels=body["Labels"])
+            self.networks[body["Name"]]["Internal"] = body["Internal"]
+            return 201, {"Id": cid("net" + body["Name"])}
+        if path == "/volumes/create":
+            self.add_volume(body["Name"], body["Labels"])
+            return 201, self.volumes[body["Name"]]
+        m = re.match(r"^/(networks|volumes)/([^/]+)(?:/(connect|disconnect))?$", path)
+        if not m:
+            return None
+        kind, ref, op = m.groups()
+        store = getattr(self, kind)
+        key = next((k for k, v in store.items() if ref in (k, v.get("Id"))), None)
+        if key is None:
+            return 404, {"message": f"no such {kind}"}
+        if op:
+            nets = self.find(body["Container"])["NetworkSettings"]["Networks"]
+            if op == "connect":
+                nets[key] = {"IPAddress": "10.0.0.2"}
+            else:
+                del nets[key]
+            return 200, None
+        if method == "DELETE":
+            del store[key]
+            return 204, None
+        return 200, store[key]
+
     def find(self, ref):
         return next((c for c in self.containers.values() if c["Name"] == "/" + ref or c["Id"].startswith(ref)), None)
 
@@ -56,7 +107,7 @@ class StatefulDocker(FakeDocker):
         if path == "/containers/json":
             return 200, [{"Id": c["Id"], "Names": [c["Name"]], "Image": c["Config"]["Image"], "ImageID": c["Image"], "Created": 1,
                           "State": c["State"]["Status"], "Status": c.get("_status", "Up"), "Labels": c["Config"]["Labels"],
-                          "Ports": c["_ports"]} for c in self.containers.values()]
+                          "Ports": c["_ports"], "Mounts": c["Mounts"], "NetworkSettings": c["NetworkSettings"]} for c in self.containers.values()]
         if path == "/containers/create":
             if body["Image"] not in [t for i in self.images.values() for t in i["RepoTags"]]:
                 return 404, {"message": "No such image"}
@@ -67,10 +118,9 @@ class StatefulDocker(FakeDocker):
         m = re.match(r"^/containers/([^/]+)(?:/(\w+))?$", path)
         if m and m.group(2) != "logs":
             return self._container(method, m.group(1), m.group(2), query, body)
-        m = re.match(r"^/volumes/([^/]+)$", path)
-        if m:
-            v = self.volumes.get(m.group(1))
-            return (200, v) if v else (404, {"message": "no such volume"})
+        r = self._net_vol(method, path, query, body)
+        if r:
+            return r
         return self._image(method, path, query)
 
     def _container(self, method, ref, op, query, body):

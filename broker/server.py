@@ -155,7 +155,7 @@ class Handler(socketserver.BaseRequestHandler):
             return
         logged = {k: params[k] if isinstance(params[k], int) else params[k][:200]
                   for k in act.logged if isinstance(params.get(k), (str, int))}
-        rec = dict(action=name, actor=actor, params=logged, target=logged.get("container") or logged.get("image") or logged.get("name"))
+        rec = dict(action=name, actor=actor, params=logged, target=logged.get("container") or logged.get("image") or logged.get("network") or logged.get("volume") or logged.get("name"))
         ctx = actions.Context(srv.docker, srv.settings, host=srv.host, jobs=srv.jobs, actor=actor)
         try:
             if act.kind == "call":

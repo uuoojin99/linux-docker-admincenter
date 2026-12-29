@@ -7,7 +7,7 @@ import threading
 import time
 from collections import namedtuple
 
-from . import container_actions, hostinfo, image_actions, jobkinds, policy
+from . import container_actions, hostinfo, image_actions, jobkinds, network_actions, policy
 from .dockerapi import DockerError, DockerUnavailable
 from .jobs import JobError
 from .params import STACK_RE, ActionError, integer, only, text
@@ -124,6 +124,6 @@ REGISTRY = {
     **{k: Action("call", _submit(k), tuple(s for s in spec if s != "confirm"), False) for k, spec in jobkinds.SPEC.items()},
     "docker_job.get": Action("call", job_get, ("id",), True),
     "docker_job.list": Action("call", job_list, (), True),
-    **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS}.items()},
+    **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS, **network_actions.ACTIONS}.items()},
     "docker_stack.check": Action("call", stack_check, ("name", "exposure"), False),
 }

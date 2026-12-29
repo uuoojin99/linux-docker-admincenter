@@ -164,6 +164,19 @@ class Docker:
     def container_delete(self, ref):
         self.request("DELETE", f"/containers/{urllib.parse.quote(ref, safe='')}", query={"v": "0", "force": "0"})
 
+    def networks(self):
+        return self.request("GET", "/networks")
+
+    def volumes(self):
+        return self.request("GET", "/volumes").get("Volumes") or []
+
+    def disk_usage(self):
+        return self.request("GET", "/system/df", timeout=80)
+
+    def delete(self, kind, ref, query=None):
+        """kind: networks | volumes"""
+        self.request("DELETE", f"/{kind}/{urllib.parse.quote(ref, safe='')}", query=query)
+
     def volume(self, name):
         return self.request("GET", f"/volumes/{urllib.parse.quote(name, safe='')}")
 
