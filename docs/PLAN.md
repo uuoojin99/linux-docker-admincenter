@@ -88,7 +88,7 @@ dac-web      user: dac   no docker group, no sudo
 dac-broker   user: root  validates again, applies policy, writes journal
   |-- /var/run/docker.sock      containers, images, networks, volumes, events
   |-- docker compose / buildx   stacks, image builds
-  `-- systemd-run dac-job-*     engine install, upgrade, backup
+  `-- queue -> dac-job.service  engine install, upgrade, backup
 ```
 
 | 구성 | 계정 | 할 수 있는 것 | 할 수 없는 것 |
