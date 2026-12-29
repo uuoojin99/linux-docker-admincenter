@@ -13,6 +13,8 @@ from broker import server
 from dac.core import broker_client as client
 from dac.engine import actions
 from dac.engine.dockerapi import Docker, DockerError
+from dac.engine.jobs import Store
+from fakehost import FakeHost
 from fakedocker import FakeDocker, wait_until
 
 NAME = "dacverify-b"
@@ -174,6 +176,32 @@ class DenyStackConfig(Base):
         self.assertNotIn(SECRET, json.dumps(self.journal.entries))
 
 
+class DenyJobs(Base):
+    """오래 걸리는 작업: 중개 서비스는 값을 검사하고 요청만 남긴다."""
+
+    def setUp(self):
+        super().setUp()
+        self.srv.jobs = Store(os.path.join(self.tmp.name, "jobs"))
+
+    def test_bad_values_leave_no_request(self):
+        for action, p in (("docker_engine.upgrade", {"version": "x; id"}), ("docker_engine.remove", {}),
+                          ("docker_engine.install", {"version": None, "remove_conflicts": ["bash"]}),
+                          ("docker_engine.configure", {"hosts": "tcp://0.0.0.0"}), ("docker_job.get", {"id": "../../../etc"})):
+            with self.subTest(action=action):
+                self.assertEqual(self.call(action, p)["code"], "invalid_param")
+                self.assertEqual(self.journal.entries[-1]["result"], "denied")
+        self.assertEqual(self.srv.jobs.ids(), [])
+
+    def test_submit_then_busy(self):
+        r = self.call("docker_engine.start", {}, actor={"user": "admin"})
+        jid = r["data"]["job"]
+        self.assertEqual(os.listdir(self.srv.jobs.queue), [jid + ".json"])
+        self.assertEqual(self.call("docker_engine.start", {})["code"], "job_busy")
+        j = self.call("docker_job.get", {"id": jid})["data"]
+        self.assertEqual((j["state"], j["user"], j["log"]), ("queued", "admin", ""))
+        self.assertEqual(self.fake.requests, [])   # 도커를 직접 건드리지 않는다
+
+
 class DenyStart(unittest.TestCase):
     def run_main(self, *args):
         return subprocess.run([sys.executable, "-m", "broker", *args], cwd=_path.ROOT, capture_output=True, text=True, timeout=20)
@@ -205,9 +233,11 @@ class WithoutDocker(Base):
     docker_up = False
 
     def test_status_says_docker_missing(self):
-        r = self.call("docker_engine.status")
-        self.assertTrue(r["ok"], r)
-        self.assertEqual(r["data"], {"running": False, "reason": "not_found"})
+        for pkgs, reason in (({}, "not_found"), ({"docker-ce": "1"}, "stopped")):   # 실제 서버의 도커를 보지 않는다
+            self.srv.host = FakeHost(os.path.join(self.tmp.name, reason), installed=pkgs)
+            r = self.call("docker_engine.status")
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["data"], {"running": False, "reason": reason})
         self.assertEqual(self.call("docker_container.list")["code"], "docker_unavailable")
 
 

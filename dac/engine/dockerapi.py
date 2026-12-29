@@ -142,6 +142,12 @@ class Docker:
     def containers(self, all=True):
         return self.request("GET", "/containers/json", query={"all": "1" if all else "0"})
 
+    def info(self):
+        return self.request("GET", "/info")
+
+    def start(self, ref):
+        self.request("POST", f"/containers/{urllib.parse.quote(ref, safe='')}/start")
+
     def inspect(self, ref):
         return self.request("GET", f"/containers/{urllib.parse.quote(ref, safe='')}/json")
 

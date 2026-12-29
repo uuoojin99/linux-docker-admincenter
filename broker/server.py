@@ -22,6 +22,8 @@ from datetime import datetime
 
 from dac.engine import actions
 from dac.engine.dockerapi import Docker, DockerError, DockerUnavailable
+from dac.engine.hostinfo import Host
+from dac.engine.jobs import Store
 
 MAX_REQUEST = 4 * 1024 * 1024
 REQUEST_TIMEOUT = 10
@@ -154,7 +156,7 @@ class Handler(socketserver.BaseRequestHandler):
         logged = {k: params[k] if isinstance(params[k], int) else params[k][:200]
                   for k in act.logged if isinstance(params.get(k), (str, int))}
         rec = dict(action=name, actor=actor, params=logged, target=logged.get("container") or logged.get("name"))
-        ctx = actions.Context(srv.docker, srv.settings)
+        ctx = actions.Context(srv.docker, srv.settings, host=srv.host, jobs=srv.jobs, actor=actor)
         try:
             if act.kind == "call":
                 res = act.fn(ctx, params)
@@ -219,7 +221,7 @@ class BrokerServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, path, *, allowed_uids, docker, settings, journal=None, group=None):
+    def __init__(self, path, *, allowed_uids, docker, settings, journal=None, group=None, host=None, jobs=None):
         if os.path.exists(path):
             os.unlink(path)
         old = os.umask(0o177)   # 만드는 순간부터 다른 계정이 접속하지 못하게
@@ -233,6 +235,8 @@ class BrokerServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         self.allowed_uids = set(allowed_uids)
         self.docker = docker
         self.settings = settings
+        self.host = host or Host(docker=docker)
+        self.jobs = jobs
         self.journal = journal or Journal()
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.streams_open = 0
@@ -249,13 +253,14 @@ def main(argv=None):
     ap.add_argument("--allow-user", required=True)
     ap.add_argument("--docker-sock", default="/var/run/docker.sock")
     ap.add_argument("--stacks-dir", default="/srv/dac/stacks")
+    ap.add_argument("--jobs-dir", default="/var/lib/dac-broker/jobs")
     a = ap.parse_args(argv)
     if os.geteuid() != 0:
         print("dac-broker: root 로 실행해야 합니다", file=sys.stderr)
         return 2
     pw = resolve_user(a.allow_user)
     srv = BrokerServer(a.socket, allowed_uids=[pw.pw_uid], docker=Docker(a.docker_sock),
-                       settings={"stacks_dir": a.stacks_dir}, group=pw.pw_gid)
+                       settings={"stacks_dir": a.stacks_dir}, group=pw.pw_gid, jobs=Store(a.jobs_dir))
     print(f"dac-broker: {a.socket} 에서 {pw.pw_name}({pw.pw_uid}) 계정의 요청만 받습니다", file=sys.stderr, flush=True)
     try:
         srv.serve_forever(poll_interval=0.5)

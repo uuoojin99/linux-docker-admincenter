@@ -1,0 +1,14 @@
+# DAC 작업 실행기 (root): 도커 설치·업그레이드·설정. 요청이 있을 때만 실행되고 끝나면 사라진다.
+# 패키지를 설치하고 도커를 다시 시작해야 하므로 파일 시스템 제한을 두지 않는다. 기록: journalctl -u dac-job
+[Unit]
+Description=Docker Admin Center (job)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/dac
+Environment=LANG=C.UTF-8
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m broker.job
+TimeoutStartSec=3600
+UMask=0022
+SyslogIdentifier=dac-job

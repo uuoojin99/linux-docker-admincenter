@@ -3,7 +3,7 @@
 #
 #  기본    : 서비스, /opt/dac, dac 명령, /etc/default/dac-web 삭제.
 #            데이터(/var/lib/dac: 관리자 계정·작업 기록), /etc/dac, dac 계정은 남긴다 → 다시 설치하면 이어서 씀
-#  --purge : + /var/lib/dac, /etc/dac, dac 계정 삭제
+#  --purge : + /var/lib/dac, /var/lib/dac-broker, /etc/dac, dac 계정 삭제
 #  도커, 컨테이너, 볼륨, /srv/dac (서비스 파일) 는 어떤 경우에도 지우지 않는다.
 set -eu
 
@@ -21,14 +21,15 @@ if [ $PURGE = 1 ] && [ -t 0 ]; then
     [ "$answer" = dac ] || { echo "취소했습니다."; exit 1; }
 fi
 
-systemctl disable --now dac-web.service dac-broker.service 2>/dev/null || true
-rm -f /etc/systemd/system/dac-web.service /etc/systemd/system/dac-broker.service /etc/default/dac-web
+systemctl disable --now dac-web.service dac-job.path dac-broker.service 2>/dev/null || true
+rm -f /etc/systemd/system/dac-web.service /etc/systemd/system/dac-broker.service \
+    /etc/systemd/system/dac-job.service /etc/systemd/system/dac-job.path /etc/default/dac-web
 systemctl daemon-reload
 rm -f /usr/local/bin/dac
 rm -rf /opt/dac /opt/dac.old /opt/dac.new
 
 if [ $PURGE = 1 ]; then
-    rm -rf /var/lib/dac /etc/dac
+    rm -rf /var/lib/dac /var/lib/dac-broker /etc/dac
     if id dac >/dev/null 2>&1; then userdel dac; fi
     echo "관리자 계정, 작업 기록, dac 계정을 지웠습니다."
 else

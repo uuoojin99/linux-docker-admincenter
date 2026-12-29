@@ -15,8 +15,11 @@ RestartSec=3
 UMask=0077
 RuntimeDirectory=dac
 RuntimeDirectoryMode=0755
+# 작업 요청함과 기록 (root 전용)
+StateDirectory=dac-broker
+StateDirectoryMode=0700
 SyslogIdentifier=dac-broker
-# 지금 하는 일(소켓 만들기, 도커 소켓 읽기)에 필요한 만큼만. 작업이 늘면 그 단계에서 필요한 것만 연다.
+# 이 서비스가 직접 하는 일(소켓 만들기, 도커 소켓, 작업 요청 남기기)에 필요한 만큼만. 작업이 늘면 그 단계에서 필요한 것만 연다.
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_CHOWN
 ProtectSystem=strict

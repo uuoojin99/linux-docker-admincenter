@@ -38,8 +38,8 @@ case "$cmd" in
     admins) as_dac list-admins ;;
     totp) as_dac totp "$@" ;;
     audit) as_dac audit "$@" ;;
-    status) systemctl --no-pager --lines=0 status dac-broker dac-web ;;
-    logs) journalctl --no-pager -n 50 -u dac-broker -u dac-web ;;
+    status) systemctl --no-pager --lines=0 status dac-broker dac-web dac-job.path ;;
+    logs) journalctl --no-pager -n 50 -u dac-broker -u dac-web -u dac-job ;;
     restart) systemctl restart dac-broker dac-web ;;
     uninstall) # 실행 중에 지워지는 파일이므로 복사본으로 실행
         tmp=$(mktemp); cp "$APP/deploy/uninstall.sh" "$tmp"; rc=0; sh "$tmp" "$@" || rc=$?; rm -f "$tmp"; exit $rc ;;

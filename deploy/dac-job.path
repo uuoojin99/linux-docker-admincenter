@@ -1,0 +1,9 @@
+# 요청함에 요청이 생기면 dac-job.service 를 실행한다
+[Unit]
+Description=Docker Admin Center (job queue)
+
+[Path]
+DirectoryNotEmpty=/var/lib/dac-broker/jobs/queue
+
+[Install]
+WantedBy=multi-user.target

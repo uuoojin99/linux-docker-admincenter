@@ -33,9 +33,13 @@ if [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then die "포트는 1024~65535
 
 [ "$(id -u)" = 0 ] || die "root 권한이 필요합니다: sudo sh deploy/install.sh"
 [ "$SRC" != "$APP" ] || die "내려받은 저장소 폴더에서 실행하세요 ($APP 자신을 덮어쓸 수 없음)"
-for f in app.py dac/web.py broker/server.py deploy/dac deploy/uninstall.sh deploy/dac-web.service deploy/dac-broker.service; do
+for f in app.py dac/web.py broker/server.py deploy/dac deploy/uninstall.sh deploy/dac-web.service deploy/dac-broker.service \
+        deploy/dac-job.service deploy/dac-job.path; do
     [ -f "$SRC/$f" ] || die "저장소 파일이 없습니다: $f"
 done
+if systemctl is-active -q dac-job.service || [ "$(systemctl show -p ActiveState --value dac-job.service 2>/dev/null)" = activating ]; then
+    die "DAC 가 도커 설치 같은 작업을 하고 있습니다. 끝난 뒤 다시 실행하세요."
+fi
 if ss -ltn | awk '{print $4}' | grep -Eq "[:.]$PORT\$" \
         && ! { systemctl is-active -q dac-web && [ "$PORT" = "${OLD_PORT:-5100}" ]; }; then
     die "$PORT 번 포트를 다른 프로그램이 쓰고 있습니다. 다른 번호로 실행하세요: sudo sh deploy/install.sh --port 5180"
@@ -78,17 +82,19 @@ rm -rf "$APP.old"
 mv "$NEW" "$APP"
 install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0700 "$DATA"
 install -d -o root -g root -m 0755 /srv/dac /srv/dac/stacks /etc/dac
+install -d -o root -g root -m 0700 /var/lib/dac-broker /var/lib/dac-broker/jobs /var/lib/dac-broker/jobs/queue
 if [ "$PORT" != "${OLD_PORT:-}" ]; then
     printf '# DAC 웹 포트. 바꾼 뒤: sudo dac restart\nDAC_PORT=%s\n' "$PORT" > "$DEFAULTS"
     chmod 0644 "$DEFAULTS"
 fi
 
 echo "== 4) 서비스"
-install -o root -g root -m 0644 "$APP/deploy/dac-broker.service" "$APP/deploy/dac-web.service" /etc/systemd/system/
+install -o root -g root -m 0644 "$APP/deploy/dac-broker.service" "$APP/deploy/dac-web.service" \
+    "$APP/deploy/dac-job.service" "$APP/deploy/dac-job.path" /etc/systemd/system/
 install -o root -g root -m 0755 "$APP/deploy/dac" /usr/local/bin/dac
 systemctl daemon-reload
-systemctl enable -q dac-broker.service dac-web.service
-systemctl restart dac-broker.service dac-web.service
+systemctl enable -q dac-broker.service dac-web.service dac-job.path
+systemctl restart dac-broker.service dac-web.service dac-job.path
 i=0
 until [ -S /run/dac/broker.sock ] && ss -ltn | grep -q "127.0.0.1:$PORT "; do
     i=$((i + 1))
