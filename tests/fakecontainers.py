@@ -107,7 +107,7 @@ class StatefulDocker(FakeDocker):
         if path == "/containers/json":
             return 200, [{"Id": c["Id"], "Names": [c["Name"]], "Image": c["Config"]["Image"], "ImageID": c["Image"], "Created": 1,
                           "State": c["State"]["Status"], "Status": c.get("_status", "Up"), "Labels": c["Config"]["Labels"],
-                          "Ports": c["_ports"], "Mounts": c["Mounts"], "NetworkSettings": c["NetworkSettings"]} for c in self.containers.values()]
+                          "Ports": c["_ports"], "Mounts": c["Mounts"], "HostConfig": {"NetworkMode": c["HostConfig"].get("NetworkMode")}, "NetworkSettings": c["NetworkSettings"]} for c in self.containers.values()]
         if path == "/containers/create":
             if body["Image"] not in [t for i in self.images.values() for t in i["RepoTags"]]:
                 return 404, {"message": "No such image"}
