@@ -481,6 +481,15 @@ html.nav-collapsed .nav-item.active::before { left: -7px; }
   .logo { display: grid; width: 26px; height: 26px; }
 }
 
+/* 보안 점검 */
+.score-row { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; }
+.score-row h2 { margin: 0 0 .25rem; }
+.score b { font-size: 2.6rem; line-height: 1; }
+.findings { list-style: none; margin: .5rem 0 0; padding: 0; }
+.finding { padding: .5rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.finding:first-child { border-top: 0; }
+.finding p { margin: .2rem 0 0; }
+
 /* 구성도 */
 .topo-wrap { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--muted) var(--card); }
 .topo { display: block; }
