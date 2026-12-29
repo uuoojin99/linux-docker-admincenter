@@ -406,7 +406,37 @@ window.DAC = (() => {
     }
   }
 
-  return { watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+  function button(label, fn, cls = "small-btn") {
+    const b = el("button", { type: "button", class: `btn ${cls}` }, label);
+    b.addEventListener("click", () => Promise.resolve(fn(b)).catch(showError));
+    return b;
+  }
+
+  // ------------------------------------------------------------ 여러 항목을 하나씩 실행하고 항목별 결과를 보여 준다
+  // 네 개씩 나눠 실행하고, 하나가 실패해도 나머지를 계속한다
+  async function pool(items, fn) {
+    const left = items.slice();
+    await Promise.all(Array.from({ length: 4 }, async () => { while (left.length) await fn(left.shift()); }));
+  }
+  async function runEach(box, title, items, label, fn, note = null) {
+    const cells = new Map(items.map((x) => [x, el("td", {}, t("bulk.wait"))]));
+    const summary = el("p", { "aria-live": "polite" });
+    let ok = 0, fail = 0;
+    const count = () => { summary.textContent = [t("bulk.summary", { total: items.length, ok, fail }), note ? note() : ""].join(" "); };
+    count();
+    box.replaceChildren(el("section", { class: "card spaced" }, el("h2", {}, title), summary,
+      el("div", { class: "table-wrap log-pre" }, el("table", { class: "data-table" }, el("tbody", {},
+        items.map((x) => el("tr", {}, el("td", { class: "wrap-any" }, el("b", {}, label(x))), cells.get(x)))))),
+      button(t("common.close"), () => box.replaceChildren())));
+    await pool(items, async (x) => {
+      cells.get(x).textContent = t("bulk.run");
+      try { await fn(x); ok++; cells.get(x).replaceChildren(chip(t("bulk.ok"), "good")); }
+      catch (err) { fail++; cells.get(x).replaceChildren(chip(t("bulk.fail"), "danger"), " ", err.message); }
+      count();
+    });
+  }
+
+  return { button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.

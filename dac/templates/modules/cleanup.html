@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="module-head"><h1>{{ t('module.cleanup.name') }}</h1>
+  <button class="btn small-btn" id="refresh" type="button">{{ t('common.refresh') }}</button></div>
+<p class="lead">{{ t('module.cleanup.desc') }}</p>
+<div id="results" aria-live="polite"></div>
+<div id="cleanup"><p class="muted">{{ t('common.loading') }}</p></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/cleanup.js') }}"></script>{% endblock %}

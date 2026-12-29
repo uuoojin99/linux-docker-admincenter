@@ -91,8 +91,17 @@ class Allow(Base):
         self.assertTrue(0 <= d["host"]["cpu"] <= 100 and d["host"]["mem_used"] < d["host"]["mem_total"])
         self.assertTrue(dash.is_public(None) and dash.is_public("192.168.0.10") and not dash.is_public("::1"))
 
+    def test_network_volume_cleanup(self):
+        self.fake.add_volume("v")
+        self.assertEqual(self.get("/api/volumes/sizes").get_json()["data"], {"v": 42})
+        self.assertEqual(self.get("/api/cleanup").get_json()["data"]["volumes"], [{"name": "v", "size": 42}])
+        self.assertEqual(self.send("POST", "/api/volumes/remove", {"volume": "v", "confirm": "v"}).status_code, 200)
+        self.assertEqual((self.log()[-1]["target"], audit.module_of(self.log()[-1]["action"])), ("v", "volumes"))
+        self.assertEqual(self.send("POST", "/api/networks/remove", {"network": "host", "confirm": "host"}).status_code, 409)
+        self.assertEqual(self.send("POST", "/api/cleanup/cache").get_json()["data"], {"reclaimed": 500})
+
     def test_pages(self):
-        for p in ("/dashboard", "/containers", "/images", "/engine"):
+        for p in ("/dashboard", "/containers", "/images", "/networks", "/volumes", "/cleanup", "/engine"):
             self.assertEqual(self.get(p).status_code, 200)
 
 

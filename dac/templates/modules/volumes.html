@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="module-head"><h1>{{ t('module.volumes.name') }}</h1>
+  <button class="btn small-btn" id="refresh" type="button">{{ t('common.refresh') }}</button></div>
+<p class="lead">{{ t('module.volumes.desc') }}</p>
+<div id="volumes"><p class="muted">{{ t('common.loading') }}</p></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/volumes.js') }}"></script>{% endblock %}

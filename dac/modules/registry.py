@@ -22,6 +22,9 @@ MODULES: tuple[Module, ...] = (
     Module("dashboard", "gauge", "/dashboard", "home", expert=True),
     Module("containers", "package", "/containers", "sys", expert=True),
     Module("images", "archive", "/images", "file", expert=True),
+    Module("networks", "network", "/networks", "acct", expert=True),
+    Module("volumes", "hard-drive", "/volumes", "file", expert=True),
+    Module("cleanup", "trash", "/cleanup", "tool", expert=True),
     Module("engine", "settings", "/engine", "sys", expert=True),
     Module("audit", "list", "/audit", "tool"),
 )

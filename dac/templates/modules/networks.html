@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="module-head"><h1>{{ t('module.networks.name') }}</h1>
+  <button class="btn small-btn" id="refresh" type="button">{{ t('common.refresh') }}</button></div>
+<p class="lead">{{ t('module.networks.desc') }}</p>
+<div id="networks"><p class="muted">{{ t('common.loading') }}</p></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/networks.js') }}"></script>{% endblock %}

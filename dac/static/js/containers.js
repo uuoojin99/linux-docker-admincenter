@@ -1,7 +1,7 @@
 "use strict";
 // 컨테이너: 목록·검색, 일괄 작업(미리보기 → 항목별 결과), 상세 정보, 실시간 로그, 만들기.
 (() => {
-  const { t, el, chip, fmt, getJSON, send, showError, act, form, confirmTyped, confirmSimple } = window.DAC;
+  const { t, el, chip, fmt, button, pool, runEach, getJSON, send, showError, act, form, confirmTyped, confirmSimple } = window.DAC;
   const box = document.getElementById("containers");
   const detailBox = document.getElementById("detail");
   const resultBox = document.getElementById("results");
@@ -11,11 +11,6 @@
   const picked = new Set();
   const filter = { q: "", state: "" };
 
-  const button = (label, fn, cls = "small-btn") => {
-    const b = el("button", { type: "button", class: `btn ${cls}` }, label);
-    b.addEventListener("click", () => Promise.resolve(fn()).catch(showError));
-    return b;
-  };
   const stateChip = (c) => [chip(t(`containers.state.${c.state}`), KIND[c.state] || ""),
     c.health ? chip(t(`containers.health.${c.health}`), c.health === "unhealthy" ? "danger" : c.health === "healthy" ? "good" : "") : null];
   const portText = (p) => `${p.ip === "0.0.0.0" || p.ip === "::" || !p.ip ? "*" : p.ip}:${p.public} → ${p.private}/${p.proto}`;
@@ -30,11 +25,6 @@
     if (op !== "stop" && op !== "remove" && d.restricted.length) return "restricted";
     if (op === "remove" && UP.includes(c.state)) return "must_stop";
     return null;
-  }
-  // 네 개씩 나눠 실행하고, 하나가 실패해도 나머지를 계속한다
-  async function pool(items, fn) {
-    const left = items.slice();
-    await Promise.all(Array.from({ length: 4 }, async () => { while (left.length) await fn(left.shift()); }));
   }
   async function bulk(op) {
     const list = rows.filter((c) => picked.has(c.id));
@@ -54,24 +44,7 @@
       : await form({ title, intro, fields: [], submit: title, danger: op === "stop", wide: true });
     if (!ok) return;
 
-    const cells = new Map(todo.map((p) => [p.c.id, el("td", {}, t("containers.result.wait"))]));
-    const summary = el("p", {});
-    let good = 0, failed = 0;
-    const count = () => { summary.textContent = t("containers.result.summary", { total: todo.length, ok: good, fail: failed }); };
-    count();
-    resultBox.replaceChildren(el("section", { class: "card spaced" }, el("h2", {}, title), summary,
-      el("div", { class: "table-wrap log-pre" }, el("table", { class: "data-table" }, el("tbody", {},
-        todo.map((p) => el("tr", {}, el("td", {}, el("b", {}, p.c.name)), cells.get(p.c.id)))))),
-      button(t("common.close"), () => resultBox.replaceChildren())));
-    await pool(todo, async ({ c }) => {
-      const cell = cells.get(c.id);
-      cell.textContent = t("containers.result.run");
-      try {
-        await send(`/api/containers/${c.id}/${op}`, "POST", op === "remove" ? { confirm: c.name } : {});
-        good++; cell.replaceChildren(chip(t("containers.result.ok"), "good"));
-      } catch (err) { failed++; cell.replaceChildren(chip(t("containers.result.fail"), "danger"), " ", err.message); }
-      count();
-    });
+    await runEach(resultBox, title, todo, (p) => p.c.name, ({ c }) => send(`/api/containers/${c.id}/${op}`, "POST", op === "remove" ? { confirm: c.name } : {}));
     picked.clear();
     await load();
   }
