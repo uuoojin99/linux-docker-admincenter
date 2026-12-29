@@ -8,6 +8,7 @@ x-common: &common
 services:
   web:
     <<: *common
+    labels: {dac.tier: web}
     image: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     user: "101:101"
     read_only: true
@@ -21,6 +22,7 @@ services:
     healthcheck: {test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"], interval: 5s, timeout: 5s, retries: 12, start_period: 5s}
   app:
     <<: *common
+    labels: {dac.tier: app}
     build: {context: ./app}
     user: "10001:10001"
     read_only: true
@@ -34,6 +36,7 @@ services:
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"], interval: 5s, timeout: 5s, retries: 12, start_period: 10s}
   db:
     <<: *common
+    labels: {dac.tier: db}
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 512m

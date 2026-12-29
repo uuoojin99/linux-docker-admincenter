@@ -106,6 +106,26 @@ class Accept(unittest.TestCase):
         i = Upload(make({"package.json": '{"scripts": {"start": "node x"}}', "server.js": "a.listen(3000); b.listen(4000)", "index.html": ""})).info
         self.assertEqual((i["kind"], i["start"], i["entry"], i["port"]), ("node", True, "server.js", None))
 
+    def test_war(self):
+        for files in ({"WEB-INF/web.xml": "<x/>", "META-INF/MANIFEST.MF": "", "index.html": ""}, {"WEB-INF/classes/A.class": ""}, {"my/WEB-INF/web.xml": ""}):
+            u = Upload(make(files))
+            self.assertEqual((u.info["kind"], any(k[0] == "WEB-INF" for k in u.items)), ("java", True))
+
+    def test_war_replaces_example(self):
+        """올린 .war 가 예제 대신 들어가고, 실행 설정은 우리 것이 그대로 남는다."""
+        from dac.engine import catalog, stack_jobs as sj
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as t:
+            host = SimpleNamespace(path=lambda p: t + p)
+            os.makedirs(t + sj.STACKS)
+            tpl, up = catalog.load("app-java"), Upload(make({"WEB-INF/web.xml": "<x/>", "hello.jsp": "hi", "Dockerfile": "FROM evil"}))
+            meta = {"name": "j", **sj._app_meta(tpl, {"entry": None, "port": None}, up)} if hasattr(sj, "_app_meta") else {"name": "j", "uploaded": True}
+            sj.copy_files(host, meta, tpl, up)
+            d = sj._stack_dir(host, "j")
+            self.assertEqual(sorted(os.listdir(d + "/app/src")), ["Dockerfile", "WEB-INF", "hello.jsp"])
+            with open(d + "/app/Dockerfile") as f:
+                self.assertIn("FROM tomcat:", f.read())
+
     def test_texts(self):
         for lang in i18n.LANGS:
             self.assertEqual([c for c in uploads.ERRORS if f"upload.error.{c}" not in i18n.CATALOGS[lang]], [])

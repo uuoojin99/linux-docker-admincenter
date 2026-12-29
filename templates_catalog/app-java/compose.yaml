@@ -1,0 +1,55 @@
+x-common: &common
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  web:
+    <<: *common
+    labels: {dac.tier: web}
+    image: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    user: "101:101"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 64m
+    cpus: 1
+    ports: ["${BIND_IP}:${PORT}:8080"]
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    networks: [front, app]
+    depends_on: {app: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/.dac-health"], interval: 5s, timeout: 5s, retries: 12, start_period: 5s}
+  app:
+    <<: *common
+    labels: {dac.tier: app}
+    build: {context: ./app}
+    user: "10001:10001"
+    mem_limit: 512m
+    cpus: 1
+    environment: {CATALINA_OPTS: "-XX:MaxRAMPercentage=60", DB_HOST: db, DB_USER: app, DB_NAME: app, DB_PASSWORD_FILE: /run/secrets/db_password}
+    secrets: [db_password]
+    networks: [app, db]
+    depends_on: {db: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"], interval: 5s, timeout: 5s, retries: 12, start_period: 60s}
+  db:
+    <<: *common
+    labels: {dac.tier: db}
+    image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 768m
+    cpus: 1
+    environment: {MYSQL_USER: app, MYSQL_DATABASE: app, MYSQL_PASSWORD_FILE: /run/secrets/db_password, MYSQL_ROOT_PASSWORD_FILE: /run/secrets/root_password}
+    secrets: [db_password, root_password]
+    volumes: ["data:/var/lib/mysql"]
+    healthcheck: {test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"], interval: 5s, timeout: 5s, retries: 12, start_period: 60s}
+    networks: [db]
+networks:
+  front: {}
+  app: {internal: true}
+  db: {internal: true}
+volumes:
+  data: {}
+secrets:
+  db_password: {file: ./secrets/db_password}
+  root_password: {file: ./secrets/root_password}

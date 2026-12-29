@@ -66,7 +66,8 @@ class Rendered(unittest.TestCase):
                 self.assertTrue(s["healthcheck"]["test"] and s["cpus"] and s["pids_limit"], name)
                 self.assertEqual(s["logging"]["options"], {"max-file": "3", "max-size": "10m"})
                 self.assertEqual(s["restart"], "unless-stopped")
-                total += int(s["mem_limit"]) // 2 ** 20
+                total += int(s["mem_limit"]) // 2 ** 20 * s.get("scale", 1)
+                self.assertIn(s["labels"]["dac.tier"], ("web", "app", "db"))
             self.assertEqual(total, catalog.load(tid)["memory_mb"])
             self.assertEqual(sorted(cfg.get("volumes") or {}), sorted(catalog.load(tid)["volumes"]))
             self.assertEqual(sorted(cfg.get("secrets") or {}), sorted(catalog.load(tid)["secrets"]))
@@ -79,7 +80,7 @@ class Rendered(unittest.TestCase):
 
     def test_web_cannot_reach_db(self):
         """완료 기준: 3티어에서 웹이 DB 와 같은 네트워크에 있지 않고, DB 는 밖으로 열리지 않는다."""
-        for tid in ("app", "app-python", "app-node"):
+        for tid in ("app", "app-python", "app-node", "app-scale", "app-java"):
             with self.subTest(tid):
                 self.three_tier(self.cfg[tid, "lan"][0])
         blog = self.cfg["blog", "lan"][0]
@@ -141,7 +142,7 @@ class Catalog(unittest.TestCase):
                 catalog.load(tid)
 
     def test_plan_templates_and_texts(self):
-        self.assertEqual(set(catalog.load_all()), {"site", "site-https", "blog", "app", "app-python", "app-node", "db-postgres", "db-mysql", "db-redis"})
+        self.assertEqual(set(catalog.load_all()), {"site", "site-https", "blog", "app", "app-python", "app-node", "app-scale", "app-java", "db-postgres", "db-mysql", "db-redis"})
         for lang in i18n.LANGS:
             keys = [f"template.{t}.name" for t in catalog.load_all()]
             keys += [f"create.box.{b}" for t in catalog.load_all().values() for b in t["diagram"]]

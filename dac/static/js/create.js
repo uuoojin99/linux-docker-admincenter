@@ -38,8 +38,9 @@
   function stepContent() {
     const area = el("div", { class: "spaced-top" });
     show(1, t("create.content"), el("div", { class: "choices" },
-      choice(t("create.content.example"), t(`create.content.example_${pick.kind}`), () => { pick.source = null; pick.lang = null; stepWho(); }),
-      choice(t("create.content.mine"), t(`create.content.mine_${pick.kind}`), () => area.replaceChildren(uploadBox(pick.kind === "site" ? ["static"] : ["python", "node"], (source, lang) => {
+      choice(t("create.content.example"), t(`create.content.example_${pick.kind}`), () => { pick.source = null; pick.example = null; stepWho(); }),
+      ...(pick.kind === "app" ? ["app-scale", "app-java"].map((x) => choice(t(`template.${x}.name`), t(`create.${x}_desc`), () => { pick.source = null; pick.example = x; stepWho(); })) : []),
+      choice(t("create.content.mine"), t(`create.content.mine_${pick.kind}`), () => area.replaceChildren(uploadBox(pick.kind === "site" ? ["static"] : ["python", "node", "java"], (source, lang) => {
         pick.source = source;
         pick.lang = lang;
         stepWho();
@@ -52,7 +53,7 @@
     show(2, t("create.who"), el("div", { class: "choices" }, ["local", "lan", "internet"].filter(can).map((x) =>
       choice(t(`create.who.${x}`), t(`create.who.${x}_desc`), () => {
         pick.exposure = x;
-        if (pick.kind !== "db") pick.template = pick.kind === "app" && pick.source ? `app-${pick.lang}` : template(pick.kind, x).id;
+        if (pick.kind !== "db") pick.template = pick.kind === "app" && pick.source ? `app-${pick.lang}` : pick.example || template(pick.kind, x).id;
         if (x === "internet") stepDomain(); else stepReview();
       }))), back({ db: stepDb, blog: stepKind }[pick.kind] || stepContent));
   }

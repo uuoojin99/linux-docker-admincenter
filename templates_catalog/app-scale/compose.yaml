@@ -1,0 +1,76 @@
+x-common: &common
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  web:
+    <<: *common
+    labels: {dac.tier: web}
+    image: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    user: "101:101"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 64m
+    cpus: 1
+    ports: ["${BIND_IP}:${PORT}:8080"]
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    networks: [front, app]
+    depends_on: {app: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"], interval: 5s, timeout: 5s, retries: 12, start_period: 5s}
+  app:
+    <<: *common
+    labels: {dac.tier: app}
+    build: {context: ./app}
+    scale: 2
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    cpus: 1
+    environment: {DB_HOST: db, DB_USER: app, DB_NAME: app, DB_PASSWORD_FILE: /run/secrets/db_password, CACHE_HOST: cache, CACHE_PASSWORD_FILE: /run/secrets/cache_password}
+    secrets: [db_password, cache_password]
+    networks: [app, db]
+    depends_on: {db: {condition: service_healthy}, cache: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"], interval: 5s, timeout: 5s, retries: 12, start_period: 10s}
+  db:
+    <<: *common
+    labels: {dac.tier: db}
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 512m
+    cpus: 1
+    environment: {POSTGRES_USER: app, POSTGRES_DB: app, POSTGRES_PASSWORD_FILE: /run/secrets/db_password}
+    secrets: [db_password]
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app"], interval: 5s, timeout: 5s, retries: 12, start_period: 30s}
+    networks: [db]
+  cache:
+    <<: *common
+    labels: {dac.tier: db}
+    image: redis:8.4-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    user: "999:1000"
+    read_only: true
+    mem_limit: 256m
+    cpus: 1
+    # 비밀번호가 명령행에 보이지 않게 설정을 표준 입력으로 넘긴다
+    command:
+      - sh
+      - -c
+      - printf 'dir /data\nappendonly yes\nmaxmemory 192mb\nmaxmemory-policy noeviction\nrequirepass %s\n' "$$(cat /run/secrets/cache_password)" | exec redis-server -
+    secrets: [cache_password]
+    volumes: ["cache:/data"]
+    healthcheck: {test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/cache_password)\" redis-cli ping | grep -q PONG"], interval: 5s, timeout: 5s, retries: 12, start_period: 5s}
+    networks: [db]
+networks:
+  front: {}
+  app: {internal: true}
+  db: {internal: true}
+volumes:
+  data: {}
+  cache: {}
+secrets:
+  db_password: {file: ./secrets/db_password}
+  cache_password: {file: ./secrets/cache_password}

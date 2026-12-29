@@ -8,6 +8,7 @@ x-common: &common
 services:
   db:
     <<: *common
+    labels: {dac.tier: db}
     image: redis:8.4-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
     user: "999:1000"
     read_only: true

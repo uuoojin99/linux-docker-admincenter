@@ -23,7 +23,7 @@ class UploadError(Exception):
 
 
 class Upload:
-    """info: kind(static|python|node), files, bytes, skipped, entries(실행할 수 있는 파일), entry(짐작이 아니라 이름으로 정해진 것),
+    """info: kind(static|python|node|java), files, bytes, skipped, entries(실행할 수 있는 파일), entry(짐작이 아니라 이름으로 정해진 것),
     port(코드에서 찾은 번호. 사용자가 확인한다), start(package.json 에 시작 방법이 있음)"""
 
     def __init__(self, fileobj):
@@ -56,7 +56,7 @@ class Upload:
             raise UploadError("too_many")
         if not self.items:
             raise UploadError("empty")
-        while all(len(k) > 1 for k in self.items) and len({k[0] for k in self.items}) == 1:   # 폴더째 압축한 경우
+        while all(len(k) > 1 for k in self.items) and len({k[0] for k in self.items}) == 1 and next(iter(self.items))[0] != "WEB-INF":   # 폴더째 압축한 경우
             self.items = {k[1:]: v for k, v in self.items.items()}
         if any(k[:n] in self.items for k in self.items for n in range(1, len(k))):   # 같은 이름의 파일과 폴더
             raise UploadError("bad_path")
@@ -95,6 +95,8 @@ class Upload:
         top = sorted(k[0] for k in self.items if len(k) == 1)
         scripts = [n for n in top if ENTRY_RE.fullmatch(n)]
         info = {"entries": [], "entry": None, "port": None, "start": False}
+        if any(k[0] == "WEB-INF" for k in self.items):   # .war
+            return {**info, "kind": "java"}
         if "package.json" in top:
             info.update(kind="node", entries=[n for n in scripts if not n.endswith(".py")])
             try:

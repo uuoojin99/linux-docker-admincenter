@@ -447,7 +447,7 @@ window.DAC = (() => {
   // 화면마다 받을 수 있는 종류(kinds)가 다르다
   function uploadBox(kinds, onReady) {
     const msg = el("p", { role: "status" }), next = el("div", {});
-    const pickZip = el("input", { type: "file", accept: ".zip", id: "up-zip" }), pickDir = el("input", { type: "file", webkitdirectory: "", id: "up-dir" });
+    const pickZip = el("input", { type: "file", accept: ".zip,.war", id: "up-zip" }), pickDir = el("input", { type: "file", webkitdirectory: "", id: "up-dir" });
     async function go(input, folder) {
       if (!input.files.length) return;
       next.replaceChildren();
@@ -472,7 +472,7 @@ window.DAC = (() => {
       finally { pickZip.disabled = pickDir.disabled = false; input.value = ""; }
     }
     function ask(d) {
-      if (d.kind === "static") return button(t("common.next"), () => onReady({ upload: d.upload, entry: null, port: null }, d.kind), "primary");
+      if (d.kind === "static" || d.kind === "java") return button(t("common.next"), () => onReady({ upload: d.upload, entry: null, port: null }, d.kind), "primary");
       const err = el("p", { class: "error", role: "alert" });
       const entry = el("select", { id: "up-entry" }, d.start ? el("option", { value: "" }, "npm start") : d.entry ? null : el("option", { value: "?" }, t("upload.choose")),
         d.entries.map((x) => el("option", { value: x }, x)));

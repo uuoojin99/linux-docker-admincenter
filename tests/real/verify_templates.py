@@ -18,14 +18,15 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from dac.engine import engine_jobs, jobkinds, stack_backup as sb, stack_jobs as sj  # noqa: E402
+from dac.engine import engine_jobs, jobkinds, stack_backup as sb, stack_jobs as sj, topology  # noqa: E402
 from dac.engine.dockerapi import Docker  # noqa: E402
 from dac.engine.hostinfo import Host  # noqa: E402
 from dac.engine.jobs import JobError  # noqa: E402
 
 # 두 줄로 나눠 동시에 확인한다. 동시에 뜨는 것의 메모리 상한 합이 2GB 를 넘지 않게 묶었다
 LANES = [["blog", "site", "db-redis", "app-node"], ["app", "db-postgres", "db-mysql", "app-python"]]
-ALL = [t for lane in LANES for t in lane]
+ALONE = ["app-scale", "app-java"]   # 메모리를 많이 써서 위의 것이 끝난 뒤 하나씩 확인한다
+ALL = [t for lane in LANES for t in lane] + ALONE
 host = Host(docker=Docker())
 
 
@@ -85,6 +86,21 @@ def check(tid, name, port, progress):
         yield "페이지가 열림", "홈페이지가 열렸습니다" in http(port)
     if tid == "blog":
         yield "블로그 설치 화면이 열림", "WordPress" in http(port, "/wp-admin/install.php")
+    if tid in ("app", "app-scale", "app-java"):
+        nodes = [topology._node(c) for c in host.docker.containers() if sj._project_of(c) == name]
+        role = {n["id"]: n["service"] for n in nodes}
+        seen = {(role[x["from"]], role[x["to"]]) for x in topology.links(nodes)}
+        yield "구성도의 연결이 맞음 (웹→앱→DB)", ("web", "app") in seen and ("app", "db") in seen and not {("web", "db"), ("web", "cache")} & seen
+    if tid == "app-java":
+        http(port, data={"text": "자바 <글>"})
+        yield "Java 앱에 적은 글이 MySQL 에 저장됨", "자바 &lt;글&gt;" in http(port)
+    if tid == "app-scale":
+        word = f"확인-{time.time_ns()}"
+        http(port, data={"text": word})
+        pages = [http(port) for _ in range(12)]
+        yield "어느 앱이 답해도 같은 글이 보임", all(word in x for x in pages)
+        yield "앱 두 개가 나눠 맡음", len({x.split("이 화면을 만든 앱: ")[1].split("<")[0] for x in pages}) == 2
+        yield "웹 서버에서 Redis 로 접속되지 않음", inside(name, "web", "nc", "-z", "-w", "3", "cache", "6379")[0] == 1
     if tid == "app":
         word = f"확인-{time.time_ns()}"
         http(port, data={"text": word})
@@ -167,6 +183,7 @@ def main():
     lanes = [[t for t in lane if t in picked] for lane in LANES]
     with ThreadPoolExecutor(len(lanes)) as ex:
         results = [r for lane in ex.map(lambda lane: [verify(t) for t in lane], lanes) for r in lane]
+    results += [verify(t) for t in ALONE if t in picked]
     bad = [b for _out, bs in results for b in bs]
     print("\n".join(ln for out, _b in results for ln in out))
     left = [c["Names"][0] for c in host.docker.containers() if c["Names"][0].startswith("/dacverify-")]

@@ -8,6 +8,7 @@ x-common: &common
 services:
   blog:
     <<: *common
+    labels: {dac.tier: web}
     image: wordpress:7.0-php8.3-apache@sha256:b427cec767f5de2aa649390cb8805aa1fe320e1e0d57fc1f467754edb6cc0a49
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     mem_limit: 512m
@@ -21,6 +22,7 @@ services:
     healthcheck: {test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/wp-login.php"], interval: 5s, timeout: 5s, retries: 12, start_period: 30s}
   db:
     <<: *common
+    labels: {dac.tier: db}
     image: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 512m

@@ -8,6 +8,7 @@ x-common: &common
 services:
   db:
     <<: *common
+    labels: {dac.tier: db}
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 512m

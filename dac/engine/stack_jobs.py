@@ -306,7 +306,7 @@ def app_info(up, source, tpl):
     """메타에 남길 앱 정보. 실행할 파일은 올린 파일 안에 있는 것만 받는다."""
     if not up:
         return {}
-    if tpl["upload"] == "static":
+    if tpl["upload"] in ("static", "java"):
         return {"uploaded": True}
     entry = source["entry"]
     if entry is None and not up.info["start"] or entry is not None and entry not in up.info["entries"]:
@@ -591,7 +591,12 @@ def stack_list(ctx, p):
 
 
 def _count(host, name):
-    return len((load_cfg(host, name) or {"services": ()})["services"])
+    """떠 있어야 하는 컨테이너 수"""
+    n = 0
+    for s in ((load_cfg(host, name) or {}).get("services") or {}).values():
+        want = s.get("scale", (s.get("deploy") or {}).get("replicas"))
+        n += 1 if want is None else int(want)
+    return n
 
 
 def stack_options(ctx, p):
