@@ -1,0 +1,23 @@
+x-common: &common
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  db:
+    <<: *common
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 512m
+    cpus: 1
+    environment: {POSTGRES_USER: app, POSTGRES_DB: app, POSTGRES_PASSWORD_FILE: /run/secrets/db_password}
+    secrets: [db_password]
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app"], interval: 5s, timeout: 5s, retries: 12, start_period: 30s}
+    ports: ["${BIND_IP}:${PORT}:5432"]
+volumes:
+  data: {}
+secrets:
+  db_password: {file: ./secrets/db_password}

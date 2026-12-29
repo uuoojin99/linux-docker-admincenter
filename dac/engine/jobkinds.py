@@ -1,8 +1,8 @@
 """실행기가 할 수 있는 작업의 전체 목록. 여기 없는 종류는 요청도 실행도 거부한다."""
-from . import engine_jobs, image_actions
+from . import engine_jobs, image_actions, stack_jobs
 
-SPEC = {**engine_jobs.SPEC, **image_actions.SPEC}
-JOBS = {**engine_jobs.JOBS, **image_actions.JOBS}
+SPEC = {**engine_jobs.SPEC, **image_actions.SPEC, **stack_jobs.SPEC}
+JOBS = {**engine_jobs.JOBS, **image_actions.JOBS, **stack_jobs.JOBS}
 
 
 def validate(kind, params):

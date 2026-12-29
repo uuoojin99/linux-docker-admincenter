@@ -1,0 +1,17 @@
+{
+  "id": "site",
+  "kind": "site",
+  "exposures": [
+    "local",
+    "lan"
+  ],
+  "port": 8080,
+  "scheme": "http",
+  "memory_mb": 64,
+  "diagram": [
+    "user",
+    "web"
+  ],
+  "volumes": [],
+  "secrets": []
+}

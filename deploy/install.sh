@@ -34,7 +34,7 @@ if [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then die "포트는 1024~65535
 [ "$(id -u)" = 0 ] || die "root 권한이 필요합니다: sudo sh deploy/install.sh"
 [ "$SRC" != "$APP" ] || die "내려받은 저장소 폴더에서 실행하세요 ($APP 자신을 덮어쓸 수 없음)"
 for f in app.py dac/web.py broker/server.py deploy/dac deploy/uninstall.sh deploy/dac-web.service deploy/dac-broker.service \
-        deploy/dac-job.service deploy/dac-job.path; do
+        deploy/dac-job.service deploy/dac-job.path templates_catalog/site/compose.yaml; do
     [ -f "$SRC/$f" ] || die "저장소 파일이 없습니다: $f"
 done
 if systemctl is-active -q dac-job.service || [ "$(systemctl show -p ActiveState --value dac-job.service 2>/dev/null)" = activating ]; then
@@ -71,7 +71,7 @@ echo "== 3) 코드와 데이터"
 NEW="$APP.new"
 rm -rf "$NEW"
 install -d -o root -g root -m 0755 "$NEW"
-cp -r "$SRC/app.py" "$SRC/dac" "$SRC/broker" "$SRC/deploy" "$NEW/"
+cp -r "$SRC/app.py" "$SRC/dac" "$SRC/broker" "$SRC/deploy" "$SRC/templates_catalog" "$NEW/"
 find "$NEW" -name __pycache__ -type d -prune -exec rm -rf {} +
 chown -R root:root "$NEW"
 find "$NEW" -type d -exec chmod 0755 {} +
@@ -82,7 +82,8 @@ rm -rf "$APP.old"
 mv "$NEW" "$APP"
 install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0700 "$DATA"
 install -d -o root -g root -m 0755 /srv/dac /srv/dac/stacks /etc/dac
-install -d -o root -g root -m 0700 /var/lib/dac-broker /var/lib/dac-broker/jobs /var/lib/dac-broker/jobs/queue
+install -d -o root -g root -m 0700 /var/lib/dac-broker /var/lib/dac-broker/jobs /var/lib/dac-broker/jobs/queue \
+    /var/lib/dac-broker/stacks /var/lib/dac-broker/docker
 if [ "$PORT" != "${OLD_PORT:-}" ]; then
     printf '# DAC 웹 포트. 바꾼 뒤: sudo dac restart\nDAC_PORT=%s\n' "$PORT" > "$DEFAULTS"
     chmod 0644 "$DEFAULTS"

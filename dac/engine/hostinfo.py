@@ -4,6 +4,7 @@ Host 는 명령 실행과 파일 위치를 한곳에 모은 것이다 (시험은
 """
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -41,9 +42,21 @@ class Host:
     def free_bytes(self):
         return shutil.disk_usage(self.path("/var/lib")).free
 
-    def run(self, cmd, log=None, timeout=60):
+    def output(self, cmd, *, env, user=None, cwd="/", timeout=60):
+        """(종료 코드, 표준 출력, 표준 오류). root 로 실행 중이면 user 계정으로 낮춰 실행한다."""
+        drop = {}
+        if os.geteuid() == 0:
+            if not user:
+                raise ValueError("user")
+            pw = pwd.getpwnam(user)
+            drop = {"user": pw.pw_uid, "group": pw.pw_gid, "extra_groups": []}
+        r = subprocess.run(cmd, shell=False, env=dict(env), cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           errors="replace", timeout=timeout, check=False, **drop)
+        return r.returncode, r.stdout, r.stderr
+
+    def run(self, cmd, log=None, timeout=60, env=None):
         """(종료 코드, 출력). log 를 주면 한 줄씩 바로 넘긴다."""
-        p = subprocess.Popen(cmd, shell=False, env=dict(ENV), cwd="/", stdin=subprocess.DEVNULL,
+        p = subprocess.Popen(cmd, shell=False, env={**ENV, **(env or {})}, cwd="/", stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         timer = threading.Timer(timeout, p.kill)
         timer.start()

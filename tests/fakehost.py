@@ -3,6 +3,7 @@ import json
 import os
 
 from dac.engine import hostinfo
+from dac.engine.dockerapi import Docker
 
 V1, V2, V3 = (f"5:{v}-1~ubuntu.22.04~jammy" for v in ("28.5.1", "29.9.3", "29.10.2"))
 
@@ -78,7 +79,7 @@ class FakeHost(hostinfo.Host):
                 self.containers[c] = "running" if self.policies.get(c, "no") != "no" else "exited"
         return 0 if self.up else 1
 
-    def run(self, cmd, log=None, timeout=60):
+    def run(self, cmd, log=None, timeout=60, env=None):
         self.calls.append(list(cmd))
         text = " ".join(cmd)
         for word, rc in self.fail.items():
@@ -106,3 +107,10 @@ class FakeHost(hostinfo.Host):
         elif cmd[0].endswith("systemctl") and cmd[1] in ("restart", "start", "enable"):
             return self._restart(), ""
         return 0, ""
+
+
+def fake_host(tmp, sock):
+    """웹 시험용: 실제 서버의 파일을 보지 않는다."""
+    h = FakeHost(os.path.join(tmp, "root"), installed={"docker-ce": V2})
+    h.docker = Docker(sock)
+    return h

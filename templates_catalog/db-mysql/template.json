@@ -1,0 +1,26 @@
+{
+  "id": "db-mysql",
+  "kind": "db",
+  "exposures": [
+    "local",
+    "lan"
+  ],
+  "port": 3306,
+  "scheme": null,
+  "memory_mb": 768,
+  "diagram": [
+    "program",
+    "db"
+  ],
+  "volumes": [
+    "data"
+  ],
+  "secrets": [
+    "db_password",
+    "root_password"
+  ],
+  "login": {
+    "user": "app",
+    "database": "app"
+  }
+}

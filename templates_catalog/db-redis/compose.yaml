@@ -1,0 +1,28 @@
+x-common: &common
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  db:
+    <<: *common
+    image: redis:8.4-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    user: "999:1000"
+    read_only: true
+    mem_limit: 256m
+    cpus: 1
+    # 비밀번호가 명령행에 보이지 않게 설정을 표준 입력으로 넘긴다
+    command:
+      - sh
+      - -c
+      - printf 'dir /data\nappendonly yes\nmaxmemory 192mb\nmaxmemory-policy noeviction\nrequirepass %s\n' "$$(cat /run/secrets/db_password)" | exec redis-server -
+    secrets: [db_password]
+    ports: ["${BIND_IP}:${PORT}:6379"]
+    volumes: ["data:/data"]
+    healthcheck: {test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/db_password)\" redis-cli ping | grep -q PONG"], interval: 5s, timeout: 5s, retries: 12, start_period: 5s}
+volumes:
+  data: {}
+secrets:
+  db_password: {file: ./secrets/db_password}

@@ -13,6 +13,7 @@ from dac.engine import policy
 from dac.engine.dockerapi import Docker
 from dac.modules.dashboard import service as dash
 from fakecontainers import SECRET, StatefulDocker
+from fakehost import fake_host
 from fakedocker import wait_until
 
 
@@ -22,7 +23,7 @@ class Base(test_web.Base):
         d = self.enterTemp()
         self.fake = StatefulDocker(os.path.join(d, "d.sock")).start()
         self.srv = server.BrokerServer(os.path.join(d, "b.sock"), allowed_uids=[os.getuid()], docker=Docker(self.fake.path),
-                                       settings={"stacks_dir": d}, journal=server.Journal(stream=None))
+                                       settings={"stacks_dir": d}, host=fake_host(d, self.fake.path), journal=server.Journal(stream=None))
         threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         os.environ["DAC_BROKER_SOCK"] = self.srv.server_address
         self.addCleanup(self.fake.stop)

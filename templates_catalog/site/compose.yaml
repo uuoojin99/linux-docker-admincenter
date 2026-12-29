@@ -1,0 +1,19 @@
+x-common: &common
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  web:
+    <<: *common
+    image: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    user: "101:101"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 64m
+    cpus: 1
+    ports: ["${BIND_IP}:${PORT}:8080"]
+    volumes: ["./site:/usr/share/nginx/html:ro"]
+    healthcheck: {test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"], interval: 5s, timeout: 5s, retries: 12, start_period: 5s}

@@ -5,6 +5,7 @@ check_container(): 이미 있는 컨테이너의 inspect 결과를 검사한다 
 
 모르는 키는 통과시키지 않는다. compose 에 새 기능이 생겨도 우회로가 되지 않게 하기 위해서다.
 """
+import ipaddress
 import os
 import re
 
@@ -85,6 +86,14 @@ def _inside(path, root):
         except ValueError:
             return False
     return True
+
+
+def _is_lan(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return a.is_private and not a.is_unspecified and not a.is_link_local
 
 
 def _ns(out, svc, key, value, host_code):
@@ -228,6 +237,8 @@ def _check_service(out, warns, name, s, stack_dir, exposure, top_volumes, top_ne
             _v(out, "port_scope", name, f"{p}: host_ip missing")
         elif exposure == "local" and ip not in LOOPBACK:
             _v(out, "port_scope", name, f"{ip} not allowed for local")
+        elif exposure == "lan" and ip not in LOOPBACK and not _is_lan(ip):   # 0.0.0.0 은 공인 주소에도 열린다
+            _v(out, "port_scope", name, f"{ip} not allowed for lan")
 
     # 경고 (허용하되 알림)
     image = s.get("image")

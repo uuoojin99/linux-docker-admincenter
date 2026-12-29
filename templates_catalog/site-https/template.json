@@ -1,0 +1,22 @@
+{
+  "id": "site-https",
+  "kind": "site",
+  "exposures": [
+    "internet"
+  ],
+  "port": 443,
+  "extra_ports": [
+    80
+  ],
+  "scheme": "https",
+  "domain": true,
+  "memory_mb": 128,
+  "diagram": [
+    "user",
+    "web"
+  ],
+  "volumes": [
+    "caddy"
+  ],
+  "secrets": []
+}

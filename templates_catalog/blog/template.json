@@ -1,0 +1,24 @@
+{
+  "id": "blog",
+  "kind": "blog",
+  "exposures": [
+    "local",
+    "lan"
+  ],
+  "port": 8080,
+  "scheme": "http",
+  "memory_mb": 1024,
+  "diagram": [
+    "user",
+    "blog",
+    "db"
+  ],
+  "volumes": [
+    "data",
+    "files"
+  ],
+  "secrets": [
+    "db_password",
+    "root_password"
+  ]
+}

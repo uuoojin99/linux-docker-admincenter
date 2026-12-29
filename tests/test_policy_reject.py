@@ -333,9 +333,10 @@ class AllowSafe(PolicyTestBase):
             for code in policy.VIOLATIONS | policy.WARNINGS:
                 self.assertIn(f"policy.{code}", i18n.CATALOGS[lang], (lang, code))
 
-    def test_lan_allows_all_interfaces(self):
-        self.svc()["ports"][0]["host_ip"] = "0.0.0.0"
-        self.assertTrue(self.check(exposure="lan")["ok"])
+    def test_lan_allows_only_private_address(self):
+        for ip, ok in (("192.168.0.10", True), ("127.0.0.1", True), ("0.0.0.0", False), ("::", False), ("8.8.8.8", False), ("169.254.1.1", False), ("x", False)):
+            self.svc()["ports"][0]["host_ip"] = ip
+            self.assertEqual(self.check(exposure="lan")["ok"], ok, ip)
 
     def test_safe_capability_and_nnp(self):
         self.svc()["cap_drop"] = ["ALL"]

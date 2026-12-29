@@ -25,6 +25,7 @@ from dac.modules.registry import MODULES  # noqa: E402
 from dac.modules.services import service  # noqa: E402
 from dac.web import create_app  # noqa: E402
 from fakedocker import FakeDocker  # noqa: E402
+from fakehost import fake_host
 
 PW = "test-password-123"
 LOCAL = "http://127.0.0.1:5100"
@@ -66,7 +67,7 @@ class Base(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         fake = FakeDocker(os.path.join(d.name, "docker.sock")).start()
         srv = server.BrokerServer(os.path.join(d.name, "b.sock"), allowed_uids=[os.getuid()], docker=Docker(fake.path),
-                                  settings={"stacks_dir": d.name}, journal=server.Journal(stream=None))
+                                  settings={"stacks_dir": d.name}, host=fake_host(d.name, fake.path), journal=server.Journal(stream=None))
         threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         os.environ["DAC_BROKER_SOCK"] = srv.server_address
 
