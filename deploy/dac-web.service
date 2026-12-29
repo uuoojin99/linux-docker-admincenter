@@ -1,0 +1,38 @@
+# DAC 웹 - deploy/install.sh 가 설치한다. dac 계정으로 실행하고 127.0.0.1 에만 연다.
+[Unit]
+Description=Docker Admin Center (web)
+After=network.target dac-broker.service
+Wants=dac-broker.service
+
+[Service]
+Type=simple
+User=dac
+Group=dac
+WorkingDirectory=/opt/dac
+Environment=DAC_HOME=/var/lib/dac
+Environment=DAC_PORT=5100
+Environment=LANG=C.UTF-8
+Environment=PYTHONDONTWRITEBYTECODE=1
+# 바꿀 값(DAC_PORT)은 여기에
+EnvironmentFile=-/etc/default/dac-web
+ExecStart=/usr/bin/python3 /opt/dac/app.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dac
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+# 계정 설정이 잘못되어도 도커 소켓에 닿지 못하게 한 번 더 막는다
+InaccessiblePaths=-/run/docker.sock
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,46 @@
+#!/bin/sh
+# DAC 관리 명령 (/usr/local/bin/dac). 'dac help'
+set -eu
+
+APP=/opt/dac
+DATA=/var/lib/dac
+
+usage() {
+    cat <<'H'
+사용법: sudo dac <명령>
+  passwd <이름>            관리자 계정 만들기, 비밀번호 바꾸기
+  admins                   관리자 계정 목록
+  totp <이름> [--disable]  2단계 인증 등록, 해제
+  audit [-n 개수]          최근 작업 기록
+  status                   서비스 상태
+  logs                     최근 로그
+  restart                  다시 시작
+  uninstall [--purge]      제거 (도커와 컨테이너는 그대로)
+H
+}
+
+as_dac() {   # 웹과 같은 데이터를 dac 계정으로 다룬다
+    cd /
+    exec runuser -u dac -- env HOME="$DATA" DAC_HOME="$DATA" PYTHONPATH="$APP" PYTHONDONTWRITEBYTECODE=1 \
+        SUDO_USER="${SUDO_USER:-}" LANG=C.UTF-8 /usr/bin/python3 -m dac.cli "$@"
+}
+
+cmd=${1:-help}
+[ $# -eq 0 ] || shift
+case "$cmd" in
+    help|-h|--help) usage; exit 0 ;;
+    passwd|admins|totp|audit|status|logs|restart|uninstall) ;;
+    *) usage >&2; exit 1 ;;
+esac
+[ "$(id -u)" = 0 ] || { echo "root 권한이 필요합니다: sudo dac $cmd" >&2; exit 1; }
+case "$cmd" in
+    passwd) as_dac set-password "$@" ;;
+    admins) as_dac list-admins ;;
+    totp) as_dac totp "$@" ;;
+    audit) as_dac audit "$@" ;;
+    status) systemctl --no-pager --lines=0 status dac-broker dac-web ;;
+    logs) journalctl --no-pager -n 50 -u dac-broker -u dac-web ;;
+    restart) systemctl restart dac-broker dac-web ;;
+    uninstall) # 실행 중에 지워지는 파일이므로 복사본으로 실행
+        tmp=$(mktemp); cp "$APP/deploy/uninstall.sh" "$tmp"; rc=0; sh "$tmp" "$@" || rc=$?; rm -f "$tmp"; exit $rc ;;
+esac

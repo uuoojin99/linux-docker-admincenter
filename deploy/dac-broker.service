@@ -1,0 +1,33 @@
+# DAC 중개 서비스 - deploy/install.sh 가 설치한다.
+# root 로 실행하며 등록된 작업만 처리한다. 기록: journalctl -u dac-broker
+[Unit]
+Description=Docker Admin Center (broker)
+After=network.target docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/dac
+Environment=LANG=C.UTF-8
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m broker --allow-user dac
+Restart=on-failure
+RestartSec=3
+UMask=0077
+RuntimeDirectory=dac
+RuntimeDirectoryMode=0755
+SyslogIdentifier=dac-broker
+# 지금 하는 일(소켓 만들기, 도커 소켓 읽기)에 필요한 만큼만. 작업이 늘면 그 단계에서 필요한 것만 연다.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
