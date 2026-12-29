@@ -1,4 +1,4 @@
-"""이미지 (전문가 화면). 이미지 이름에는 / 가 들어가므로 주소가 아니라 본문·쿼리로 받는다."""
+"""이미지. 이미지 이름에는 / 가 들어가므로 주소가 아니라 본문·쿼리로 받는다."""
 from flask import Blueprint, render_template, request
 
 from dac.core import ops

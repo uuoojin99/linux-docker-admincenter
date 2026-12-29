@@ -1,4 +1,4 @@
-"""도커 관리 (전문가 화면): 설치, 켜기, 업그레이드, 설정, 제거. 작업 진행 상황 API 도 여기에 있다."""
+"""도커 관리: 설치, 켜기, 업그레이드, 설정, 제거. 작업 진행 상황 API 도 여기에 있다."""
 from flask import Blueprint, render_template, request
 
 from dac.core import ops

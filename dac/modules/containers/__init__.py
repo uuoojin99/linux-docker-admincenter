@@ -1,4 +1,4 @@
-"""컨테이너 (전문가 화면). 값은 중개 서비스가 검사한다. 일괄 작업은 화면이 항목마다 따로 요청한다."""
+"""컨테이너. 값은 중개 서비스가 검사한다. 일괄 작업은 화면이 항목마다 따로 요청한다."""
 from flask import Blueprint, render_template, request
 
 from dac.core import ops, sse

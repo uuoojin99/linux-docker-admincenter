@@ -2,7 +2,7 @@
 {% block content %}
 <div class="module-head"><h1>{{ t('module.create.name') }}</h1></div>
 <ol class="steps" id="steps" aria-label="{{ t('create.steps') }}">
-  {% for s in ['kind', 'who', 'review', 'done'] %}<li>{{ t('create.step.' ~ s) }}</li>{% endfor %}
+  {% for s in ['kind', 'content', 'who', 'review', 'done'] %}<li>{{ t('create.step.' ~ s) }}</li>{% endfor %}
 </ol>
 <div id="create" aria-live="polite"><p class="muted">{{ t('common.loading') }}</p></div>
 {% endblock %}

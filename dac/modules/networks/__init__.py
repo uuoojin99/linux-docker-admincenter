@@ -1,4 +1,4 @@
-"""네트워크 (전문가 화면). 값은 중개 서비스가 검사한다."""
+"""네트워크. 값은 중개 서비스가 검사한다."""
 from flask import Blueprint, render_template
 
 from dac.core import ops

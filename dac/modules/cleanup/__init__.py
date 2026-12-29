@@ -1,4 +1,4 @@
-"""자원 정리 (전문가 화면). 미리보기만 만들고, 지우기는 화면이 항목마다 삭제 작업을 부른다."""
+"""자원 정리. 미리보기만 만들고, 지우기는 화면이 항목마다 삭제 작업을 부른다."""
 from flask import Blueprint, render_template
 
 from dac.core import ops

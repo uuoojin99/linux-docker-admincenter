@@ -1,4 +1,4 @@
-"""볼륨 (전문가 화면). 백업과 복원은 5단계에서 더한다."""
+"""볼륨. 백업과 복원은 5단계에서 더한다."""
 from flask import Blueprint, render_template
 
 from dac.core import ops

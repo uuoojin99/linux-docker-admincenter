@@ -1,4 +1,4 @@
-"""대시보드 (전문가 화면): 엔진과 컨테이너 상태, 서버 자원, 밖으로 열린 포트."""
+"""대시보드: 엔진과 컨테이너 상태, 서버 자원, 밖으로 열린 포트."""
 from flask import Blueprint, render_template
 
 from dac.core import ops

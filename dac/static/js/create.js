@@ -1,7 +1,7 @@
 "use strict";
-// 서비스 만들기: 무엇을 → 누가 접속 → 확인 → 완료. 이름·포트·비밀번호는 자동으로 정한다.
+// 서비스 만들기: 무엇을 → 내용 → 누가 접속 → 확인 → 완료. 이름·포트·비밀번호는 자동으로 정한다.
 (() => {
-  const { t, el, fmt, button, getJSON, send, showError, watchJob, secretBox } = window.DAC;
+  const { t, el, fmt, button, getJSON, send, showError, watchJob, secretBox, uploadBox } = window.DAC;
   const box = document.getElementById("create");
   const steps = [...document.querySelectorAll("#steps li")];
   const BASE = { site: "my-site", blog: "my-blog", app: "my-app", db: "my-db" };
@@ -21,28 +21,40 @@
     return b;
   };
   const back = (fn) => el("div", { class: "toolbar spaced-top" }, button(t("create.back"), fn, ""));
-  const template = (kind, exposure) => opt.templates.find((x) => x.kind === kind && x.exposures.includes(exposure));
+  const template = (kind, exposure) => opt.templates.find((x) => x.kind === kind && !x.upload_required && x.exposures.includes(exposure));
 
   // 1. 무엇을 만들까요?
   function stepKind() {
     pick = {};
     show(0, t("create.what"), el("div", { class: "choices" }, ["site", "blog", "app", "db"].map((k) =>
-      choice(t(`create.kind.${k}`), t(`create.kind.${k}_desc`), () => { pick = { kind: k }; if (k === "db") stepDb(); else stepWho(); }))));
+      choice(t(`create.kind.${k}`), t(`create.kind.${k}_desc`), () => { pick = { kind: k }; if (k === "db") stepDb(); else if (k === "blog") stepWho(); else stepContent(); }))));
   }
   function stepDb() {
     show(0, t("create.which_db"), el("div", { class: "choices" }, ["db-postgres", "db-mysql", "db-redis"].map((x) =>
       choice(t(`template.${x}.name`), t(`create.${x}_desc`), () => { pick.template = x; stepWho(); }))), back(stepKind));
   }
 
-  // 2. 누가 접속하나요?
+  // 2. 내용은 어디 있나요?
+  function stepContent() {
+    const area = el("div", { class: "spaced-top" });
+    show(1, t("create.content"), el("div", { class: "choices" },
+      choice(t("create.content.example"), t(`create.content.example_${pick.kind}`), () => { pick.source = null; pick.lang = null; stepWho(); }),
+      choice(t("create.content.mine"), t(`create.content.mine_${pick.kind}`), () => area.replaceChildren(uploadBox(pick.kind === "site" ? ["static"] : ["python", "node"], (source, lang) => {
+        pick.source = source;
+        pick.lang = lang;
+        stepWho();
+      })))), area, back(stepKind));
+  }
+
+  // 3. 누가 접속하나요?
   function stepWho() {
     const can = (x) => x === "lan" ? !!opt.lan_ip : x === "local" || !!template(pick.kind, x);
-    show(1, t("create.who"), el("div", { class: "choices" }, ["local", "lan", "internet"].filter(can).map((x) =>
+    show(2, t("create.who"), el("div", { class: "choices" }, ["local", "lan", "internet"].filter(can).map((x) =>
       choice(t(`create.who.${x}`), t(`create.who.${x}_desc`), () => {
         pick.exposure = x;
-        if (pick.kind !== "db") pick.template = template(pick.kind, x).id;
+        if (pick.kind !== "db") pick.template = pick.kind === "app" && pick.source ? `app-${pick.lang}` : template(pick.kind, x).id;
         if (x === "internet") stepDomain(); else stepReview();
-      }))), back(pick.kind === "db" ? stepDb : stepKind));
+      }))), back({ db: stepDb, blog: stepKind }[pick.kind] || stepContent));
   }
   function stepDomain() {
     const input = el("input", { type: "text", id: "domain", placeholder: "www.example.com", autocomplete: "off", spellcheck: "false" });
@@ -57,10 +69,10 @@
       pick.domain = v;
       stepReview();
     });
-    show(1, t("create.domain_title"), f, back(stepWho));
+    show(2, t("create.domain_title"), f, back(stepWho));
   }
 
-  // 3. 확인하고 만들기
+  // 4. 확인하고 만들기
   const freeName = (base) => { let n = base; for (let i = 2; opt.names.includes(n); i++) n = `${base}-${i}`; return n; };
   const freePort = (from) => { let p = from; while (opt.ports.includes(p)) p++; return p; };
   function address() {
@@ -93,7 +105,7 @@
       el("div", { class: "field" }, el("label", { for: "s-name" }, t("create.name")), name, el("small", { class: "muted" }, t("containers.f.name_help"))),
       tpl.extra_ports ? null : el("div", { class: "field" }, el("label", { for: "s-port" }, t("create.port")), port, el("small", { class: "muted" }, t("create.port_help"))));
     const row = (k, v) => [el("dt", {}, t(`create.r.${k}`)), el("dd", {}, v)];
-    show(2, t("create.review"), el("section", { class: "card" }, el("h3", {}, t(`template.${pick.template}.name`)),
+    show(3, t("create.review"), el("section", { class: "card" }, el("h3", {}, t(`template.${pick.template}.name`)),
       el("div", { class: "diagram" }, tpl.diagram.flatMap((b, i) => [i ? el("span", { class: "arrow", "aria-hidden": "true" }, "→") : null, el("span", { class: "box" }, t(`create.box.${b}`))])),
       el("dl", { class: "kv" }, row("address", addr), row("who", t(`create.who.${pick.exposure}`)),
         row("memory", t("create.memory", { need: fmt.bytes(mem), free: fmt.bytes(opt.mem_available) })),
@@ -103,9 +115,9 @@
   }
 
   async function make() {
-    const body = { name: pick.name, template: pick.template, exposure: pick.exposure, port: pick.port ?? null, domain: pick.domain || null };
+    const body = { name: pick.name, template: pick.template, exposure: pick.exposure, port: pick.port ?? null, domain: pick.domain || null, source: pick.source || null };
     const job = (await send("/api/stacks/create", "POST", body)).data;
-    show(2, t("create.making", { name: pick.name }));
+    show(3, t("create.making", { name: pick.name }));
     const area = el("div", {});
     box.append(area);
     const j = await watchJob(area, job);
@@ -123,10 +135,10 @@
     box.append(bar);
   }
 
-  // 4. 완료
+  // 5. 완료
   function stepDone() {
     const tpl = opt.templates.find((x) => x.id === pick.template), addr = address();
-    show(3, t("create.finished"), el("section", { class: "card" }, el("p", {}, t("create.finished_body", { name: pick.name })), el("p", { class: "addr" }, addr),
+    show(4, t("create.finished"), el("section", { class: "card" }, el("p", {}, t("create.finished_body", { name: pick.name })), el("p", { class: "addr" }, addr),
       tpl.scheme ? el("a", { class: "btn primary big", href: addr, target: "_blank", rel: "noopener noreferrer" }, t("create.open")) : null,
       pick.kind === "db" ? secretBox(pick.name) : null, el("p", { class: "muted" }, t(pick.domain ? "create.note_domain" : `create.note_${pick.exposure}`)),
       pick.kind === "blog" ? el("p", {}, t("create.note_blog")) : null),

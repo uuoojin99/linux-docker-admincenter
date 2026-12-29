@@ -14,19 +14,21 @@ class Module:
     icon: str
     path: str
     group: str   # 메뉴 아이콘 색 묶음 (style.css .nav-ic.g-*)
-    expert: bool = False   # 전문가 화면을 켰을 때만 메뉴에 나온다
 
 
 MODULES: tuple[Module, ...] = (
     Module("services", "server", "/", "home"),
     Module("create", "plus", "/create", "home"),
-    Module("dashboard", "gauge", "/dashboard", "home", expert=True),
-    Module("containers", "package", "/containers", "sys", expert=True),
-    Module("images", "archive", "/images", "file", expert=True),
-    Module("networks", "network", "/networks", "acct", expert=True),
-    Module("volumes", "hard-drive", "/volumes", "file", expert=True),
-    Module("cleanup", "trash", "/cleanup", "tool", expert=True),
-    Module("engine", "settings", "/engine", "sys", expert=True),
+    Module("backups", "save", "/backups", "file"),
+    Module("problems", "check-shield", "/problems", "tool"),
+    Module("dashboard", "gauge", "/dashboard", "home"),
+    Module("containers", "package", "/containers", "sys"),
+    Module("images", "archive", "/images", "file"),
+    Module("networks", "network", "/networks", "acct"),
+    Module("volumes", "hard-drive", "/volumes", "file"),
+    Module("compose", "file-text", "/compose", "sys"),
+    Module("cleanup", "trash", "/cleanup", "tool"),
+    Module("engine", "settings", "/engine", "sys"),
     Module("audit", "list", "/audit", "tool"),
 )
 BY_ID = {m.id: m for m in MODULES}

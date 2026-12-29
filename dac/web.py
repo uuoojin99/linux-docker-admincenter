@@ -11,10 +11,10 @@ from __future__ import annotations
 import importlib
 from datetime import timedelta
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Request, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from dac.core import admins, auth, i18n, ops, sessions
+from dac.core import admins, auth, i18n, ops, sessions, uploads
 from dac.core.config import VERSION, secret_key
 from dac.core.target import BrokerError
 from dac.modules.registry import BY_ID, MODULES
@@ -23,15 +23,23 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
 
+class DacRequest(Request):
+    @property
+    def max_content_length(self):
+        """파일 올리기만 크게 받는다."""
+        return uploads.LIMIT if self.path == uploads.PATH else super().max_content_length
+
+
 def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
+    app.request_class = DacRequest
     app.config.update(
         SECRET_KEY=secret_key(),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
         SESSION_COOKIE_NAME="dac_session",
         PERMANENT_SESSION_LIFETIME=timedelta(seconds=auth.MAX_AGE),
-        MAX_CONTENT_LENGTH=1024 * 1024,   # 파일 올리기(5단계)는 그 화면에서 따로 정한다
+        MAX_CONTENT_LENGTH=1024 * 1024,
         JSON_AS_ASCII=False,
     )
     app.config.update(config or {})
@@ -48,7 +56,7 @@ def create_app(config: dict | None = None) -> Flask:
         lang = i18n.get_lang()
         return {"t": i18n.t, "lang": lang, "other_lang": "en" if lang == "ko" else "ko",
                 "catalog": i18n.CATALOGS[lang], "csrf_token": auth.csrf_token, "current_user": auth.current_user(),
-                "modules": MODULES, "expert": request.cookies.get("dac_expert") == "on", "module_by_id": BY_ID, "version": VERSION}
+                "modules": MODULES, "module_by_id": BY_ID, "version": VERSION}
 
     @app.after_request
     def security_headers(resp):

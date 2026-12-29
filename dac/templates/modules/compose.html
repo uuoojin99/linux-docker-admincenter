@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="module-head"><h1>{{ t('module.compose.name') }}</h1></div>
+<p class="lead">{{ t('module.compose.desc') }}</p>
+<div id="compose" aria-live="polite"><p class="muted">{{ t('common.loading') }}</p></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/compose.js') }}"></script>{% endblock %}
