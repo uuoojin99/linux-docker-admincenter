@@ -104,7 +104,7 @@ class FakeDocker:
                         self.wfile.write(frame(1, b"lit\n"))
                     self.wfile.flush()
                     i = 0
-                    while True:   # 상대가 끊을 때까지 계속 보낸다
+                    while "follow=0" not in self.path:   # 상대가 끊을 때까지 계속 보낸다
                         time.sleep(0.05)
                         i += 1
                         data = f"tick {i}\n".encode()

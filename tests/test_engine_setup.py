@@ -250,7 +250,7 @@ class Texts(unittest.TestCase):
         import re
         from dac.core import i18n
         src = ""
-        for f in ("dac/engine/engine_jobs.py", "dac/engine/image_actions.py", "dac/engine/stack_jobs.py", "dac/engine/jobs.py", "broker/job.py"):
+        for f in ("dac/engine/engine_jobs.py", "dac/engine/image_actions.py", "dac/engine/stack_jobs.py", "dac/engine/stack_backup.py", "dac/engine/jobs.py", "broker/job.py"):
             with open(os.path.join(_path.ROOT, f), encoding="utf-8") as fh:
                 src += fh.read()
         codes = set(re.findall(r'JobError\("(\w+)"', src)) | set(re.findall(r'\], "(\w+)"(?!:)', src)) | {"internal_error", "job_interrupted"}

@@ -240,6 +240,32 @@ class Pages(Base):
         self.assertTrue(d["ok"])
         self.assertEqual((d["data"]["state"], len(d["data"]["services"])), ("ready", 3))
 
+    def upload(self, data, **kw):
+        h = {"X-CSRF-Token": self.csrf()} if kw.get("csrf", True) else {}
+        return self.c.post("/api/uploads", data=data, headers=h, content_type="multipart/form-data", base_url="http://127.0.0.1")
+
+    def csrf(self):
+        import re
+        return re.search(r'name="csrf_token" value="([^"]+)"', self.get("/").get_data(as_text=True))[1]
+
+    def test_upload(self):
+        import io
+        from test_uploads import make
+        big = io.BytesIO(b"0" * (2 * 1024 * 1024))
+        self.assertEqual(self.upload({"file": (make({"index.html": ""}), "a.zip")}, csrf=False).status_code, 400)
+        self.login()
+        self.assertEqual(self.upload({"file": (make({"index.html": ""}), "a.zip")}, csrf=False).status_code, 400)
+        folder = os.path.join(os.environ["DAC_HOME"], "uploads")
+        for data, code in (({"file": (big, "a.zip")}, "bad_zip"), ({}, "empty"), ({"file": (make({"index.html": "", "../x": ""}), "a.zip")}, "bad_path"),
+                           ({"file": [(io.BytesIO(b""), "f"), (io.BytesIO(b""), "f")], "path": ["s/index.html", "s/../../x"]}, "bad_path")):
+            self.assertEqual(self.upload(data).get_json()["code"], "upload.error." + code)
+            self.assertEqual(os.listdir(folder) if os.path.isdir(folder) else [], [])
+        r = self.upload({"file": [(io.BytesIO(b"hi"), "f"), (io.BytesIO(b"x"), "f")], "path": ["s/index.html", "s/a/b.css"]}).get_json()["data"]
+        self.assertEqual((r["kind"], r["files"]), ("static", 2))
+        self.assertEqual(oct(os.stat(os.path.join(folder, r["upload"] + ".zip")).st_mode)[-3:], "600")
+        r = self.c.post("/api/stacks/stop", data=b"0" * (2 * 1024 * 1024), headers={"X-CSRF-Token": self.csrf()}, base_url="http://127.0.0.1")   # 다른 주소는 그대로 1MB
+        self.assertEqual(r.status_code, 413)
+
     def test_group(self):
         rows = service.group([{"name": "a-1", "stack": "a", "state": "running", "managed": True},
                               {"name": "a-2", "stack": "a", "state": "exited", "managed": True},

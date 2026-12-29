@@ -13,5 +13,7 @@
     "web"
   ],
   "volumes": [],
-  "secrets": []
+  "secrets": [],
+  "upload": "static",
+  "content": "site"
 }

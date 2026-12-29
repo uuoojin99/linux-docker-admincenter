@@ -7,21 +7,24 @@
 도메인이 필요한 site-https 는 정책과 설정 검사만 자동 시험에서 한다.
 """
 import os
+import secrets
+import shutil
 import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from dac.engine import engine_jobs, jobkinds, stack_jobs as sj  # noqa: E402
+from dac.engine import engine_jobs, jobkinds, stack_backup as sb, stack_jobs as sj  # noqa: E402
 from dac.engine.dockerapi import Docker  # noqa: E402
 from dac.engine.hostinfo import Host  # noqa: E402
 from dac.engine.jobs import JobError  # noqa: E402
 
 # 두 줄로 나눠 동시에 확인한다. 동시에 뜨는 것의 메모리 상한 합이 2GB 를 넘지 않게 묶었다
-LANES = [["blog", "site", "db-redis"], ["app", "db-postgres", "db-mysql"]]
+LANES = [["blog", "site", "db-redis", "app-node"], ["app", "db-postgres", "db-mysql", "app-python"]]
 ALL = [t for lane in LANES for t in lane]
 host = Host(docker=Docker())
 
@@ -40,6 +43,40 @@ def http(port, path="/", data=None):
 def inside(name, service, *cmd):
     r = subprocess.run(["/usr/bin/docker", "exec", f"{name}-{service}-1", *cmd], capture_output=True, text=True, timeout=30, check=False)
     return r.returncode, (r.stdout + r.stderr).strip()
+
+
+PY_APP = """import os, psycopg2
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        db = psycopg2.connect(host=os.environ["DB_HOST"], user=os.environ["DB_USER"], dbname=os.environ["DB_NAME"], password=open(os.environ["DB_PASSWORD_FILE"]).read())
+        cur = db.cursor(); cur.execute("select 41+1"); body = ("db %s" % cur.fetchone()[0]).encode(); db.close()
+        self.send_response(200); self.end_headers(); self.wfile.write(body)
+HTTPServer(("0.0.0.0", 5000), H).serve_forever()
+"""
+APPS = {"app-python": ({"requirements.txt": "psycopg2-binary==2.9.13\n", "app.py": PY_APP}, "app.py", 5000),
+        "app-node": ({"package.json": '{"name": "t", "version": "1.0.0", "scripts": {"start": "node server.js"}}',
+                      "server.js": "require('http').createServer((q, r) => r.end('node ok')).listen(3000, '0.0.0.0')"}, None, 3000)}
+
+
+def upload(tid):
+    """웹이 올린 것과 같은 모양으로 zip 을 만든다. 실행기가 다 쓰면 지운다."""
+    files, entry, port = APPS[tid]
+    d, st = host.path(sj.UPLOADS), os.stat(os.path.dirname(host.path(sj.UPLOADS)))
+    if not os.path.isdir(d):
+        os.mkdir(d, 0o700)
+        os.chown(d, st.st_uid, st.st_gid)
+    token = secrets.token_hex(16)
+    path = os.path.join(d, token + ".zip")
+    with zipfile.ZipFile(path, "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    os.chown(path, st.st_uid, st.st_gid)
+    return {"upload": token, "entry": entry, "port": port}
+
+
+def sql(name, q):
+    return inside(name, "db", "sh", "-c", 'PGPASSWORD="$(cat /run/secrets/db_password)" psql -h "$(hostname -i)" -U app -tAc "$1"', "_", q)
 
 
 def check(tid, name, port, progress):
@@ -68,6 +105,19 @@ def check(tid, name, port, progress):
         yield "비밀번호로 접속됨", (rc, out) == (0, "42")
         rc, _ = inside(name, "db", "sh", "-c", 'PGPASSWORD=wrong psql -h "$(hostname -i)" -U app -tAc "select 1"')
         yield "틀린 비밀번호는 거부됨", rc != 0
+        sql(name, "create table t as select g as id, md5(g::text) as v from generate_series(1, 1000) g")
+        q = "select count(*) || ' ' || md5(string_agg(v, ',' order by id)) from t"
+        first = sql(name, q)
+        bid = job(progress, "docker_backup.create", name=name)["id"]
+        yield "백업한 뒤 다시 켜짐", sql(name, q) == first
+        sql(name, "delete from t where id > 10")
+        yield "(데이터를 일부러 지움)", sql(name, q) != first
+        job(progress, "docker_backup.restore", name=name, id=bid, confirm=name)
+        yield "복원하면 데이터가 같음", first[0] == 0 and sql(name, q) == first
+    if tid == "app-python":
+        yield "내 Python 앱이 데이터베이스를 씀", http(port) == "db 42"
+    if tid == "app-node":
+        yield "내 Node 앱이 열림", http(port) == "node ok"
     if tid == "db-mysql":
         rc, out = inside(name, "db", "sh", "-c", 'MYSQL_PWD="$(cat /run/secrets/db_password)" mysql -h 127.0.0.1 -u app app -Ne "select 41+1"')
         yield "비밀번호로 접속됨", (rc, out) == (0, "42")
@@ -84,7 +134,7 @@ def verify(tid):
     before = sj.load_meta(host, name)
     t0 = time.time()
     try:
-        job(progress, "docker_stack.create", name=name, template=tid, exposure="local", port=port, domain=None)
+        job(progress, "docker_stack.create", name=name, template=tid, exposure="local", port=port, domain=None, source=upload(tid) if tid in APPS else None)
         made = True
         out.append(f"   정상으로 시작됨 ({time.time() - t0:.0f}초)")
         for what, ok in check(tid, name, port, progress):
@@ -101,6 +151,8 @@ def verify(tid):
                 job(progress, "docker_stack.remove", name=name, confirm=name, with_data=True)
             except JobError as e:
                 bad.append(f"{tid}: 정리 실패 {e.code} {e.detail}")
+            if before is None:
+                shutil.rmtree(sb._dir(host, name), ignore_errors=True)   # 이번에 만든 백업
     return out, bad
 
 

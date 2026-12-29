@@ -65,6 +65,8 @@ def broker_error(exc: BrokerError):
 
 def json_body() -> dict:
     """요청 본문 JSON 객체. 아니면 400."""
+    if (request.content_length or 0) > (request.max_content_length or 0):
+        abort(413)
     data = request.get_json(silent=True)
     if data is None:
         data = {}

@@ -18,5 +18,7 @@
   "volumes": [
     "caddy"
   ],
-  "secrets": []
+  "secrets": [],
+  "upload": "static",
+  "content": "site"
 }

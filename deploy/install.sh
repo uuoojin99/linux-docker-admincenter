@@ -83,7 +83,7 @@ mv "$NEW" "$APP"
 install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0700 "$DATA"
 install -d -o root -g root -m 0755 /srv/dac /srv/dac/stacks /etc/dac
 install -d -o root -g root -m 0700 /var/lib/dac-broker /var/lib/dac-broker/jobs /var/lib/dac-broker/jobs/queue \
-    /var/lib/dac-broker/stacks /var/lib/dac-broker/docker
+    /var/lib/dac-broker/stacks /var/lib/dac-broker/docker /var/lib/dac-broker/backups
 if [ "$PORT" != "${OLD_PORT:-}" ]; then
     printf '# DAC 웹 포트. 바꾼 뒤: sudo dac restart\nDAC_PORT=%s\n' "$PORT" > "$DEFAULTS"
     chmod 0644 "$DEFAULTS"

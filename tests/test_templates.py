@@ -10,14 +10,14 @@ import unittest
 import _path  # noqa: F401
 from dac.core import i18n
 from dac.engine import catalog, policy
-from dac.engine.stack_jobs import COMPOSE, RENDER_ENV
+from dac.engine.stack_jobs import COMPOSE, RENDER_ENV, hides_files
 
 NAME = "dacverify-t"
 IPS = {"local": "127.0.0.1", "lan": "192.168.0.10", "internet": "0.0.0.0"}
 
 
 def render(d, path=None, **env):
-    r = subprocess.run([*COMPOSE, "--project-directory", d, "-p", NAME, "-f", path or os.path.join(d, "compose.yaml"), "config", "--format", "json"],
+    r = subprocess.run([*COMPOSE, "--project-directory", d, "-p", NAME, "-f", path or os.path.join(d, "compose.yaml"), "config", "--no-env-resolution", "--format", "json"],
                        env={**RENDER_ENV, **env}, capture_output=True, text=True, cwd=d, timeout=30)
     if r.returncode:
         raise AssertionError(r.stderr)
@@ -36,7 +36,7 @@ class Rendered(unittest.TestCase):
             shutil.copytree(catalog.path(tid), cls.dir)
             os.makedirs(os.path.join(cls.dir, "secrets"), mode=0)   # dac 계정은 비밀값 폴더를 읽을 수 없다
             for ex in t["exposures"]:
-                cfg, err = render(cls.dir, BIND_IP=IPS[ex], PORT="18080", DOMAIN="www.example.com")
+                cfg, err = render(cls.dir, BIND_IP=IPS[ex], PORT="18080", DOMAIN="www.example.com", APP_PORT="8000")
                 cls.cfg[tid, ex] = cfg, err, policy.check_compose(cfg, NAME, stacks_dir=cls.tmp.name, exposure=ex)
             os.chmod(os.path.join(cls.dir, "secrets"), 0o700)
 
@@ -79,13 +79,17 @@ class Rendered(unittest.TestCase):
 
     def test_web_cannot_reach_db(self):
         """완료 기준: 3티어에서 웹이 DB 와 같은 네트워크에 있지 않고, DB 는 밖으로 열리지 않는다."""
-        cfg = self.cfg["app", "lan"][0]
+        for tid in ("app", "app-python", "app-node"):
+            with self.subTest(tid):
+                self.three_tier(self.cfg[tid, "lan"][0])
+        blog = self.cfg["blog", "lan"][0]
+        self.assertTrue(blog["networks"]["back"]["internal"] and not blog["services"]["db"].get("ports"))
+
+    def three_tier(self, cfg):
         nets = {n: set(s["networks"]) for n, s in cfg["services"].items()}
         self.assertFalse(nets["web"] & nets["db"])
         self.assertEqual([n for n, s in cfg["services"].items() if s.get("ports")], ["web"])
         self.assertTrue(all(cfg["networks"][n]["internal"] for n in nets["db"]))
-        blog = self.cfg["blog", "lan"][0]
-        self.assertTrue(blog["networks"]["back"]["internal"] and not blog["services"]["db"].get("ports"))
 
     def test_saved_copy_means_the_same(self):
         """저장한 결과로 실행하므로, 다시 읽어도 같은 설정이어야 한다 ($ 처리 등)."""
@@ -96,6 +100,40 @@ class Rendered(unittest.TestCase):
             self.assertEqual(render("/", path)[0], cfg)
 
 
+@unittest.skipUnless(os.path.exists(COMPOSE[0]), "docker CLI 없음")
+class CustomCompose(unittest.TestCase):
+    """직접 쓴 Compose 로 서비스 폴더 밖의 파일(관리자 계정 파일 등)을 끌어올 수 없다. 실제 compose 의 동작으로 확인한다."""
+
+    def denied(self, body):
+        if hides_files(body):
+            return True
+        with tempfile.TemporaryDirectory() as t:
+            d = os.path.join(t, NAME)
+            os.mkdir(d)
+            out = os.path.join(t, "secret.env")
+            with open(out, "w") as f:
+                f.write("TOKEN=s3cr3t\n")
+            with open(os.path.join(d, "compose.yaml"), "w") as f:
+                f.write(body.replace("OUT", out))
+            r = subprocess.run([*COMPOSE, "--project-directory", d, "-p", NAME, "-f", os.path.join(d, "compose.yaml"), "config", "--no-env-resolution", "--format", "json"],
+                               env=RENDER_ENV, capture_output=True, text=True, cwd=d, timeout=30)
+            self.assertNotIn("s3cr3t", r.stdout + r.stderr)
+            if r.returncode:
+                return True
+            return not policy.check_compose(json.loads(r.stdout), NAME, stacks_dir=t, exposure="local")["ok"]
+
+    def test_outside_files(self):
+        svc = "services:\n  a:\n    image: x:1\n    "
+        for name, body in {
+            "env_file": svc + "env_file: OUT\n", "env_file 상대": svc + "env_file: ../secret.env\n", "label_file": svc + "label_file: OUT\n", "label_file 바꿔 쓰기": svc + "\"label\\x5ffile\": OUT\n", "label_file 줄 나눔": svc + "\"label_\\\n      file\": OUT\n",
+            "secret": svc + "secrets: [s]\nsecrets: {s: {file: OUT}}\n", "config": svc + "configs: [s]\nconfigs: {s: {file: OUT}}\n",
+            "bind": svc + "volumes: ['OUT:/x:ro']\n", "extends": svc + "extends: {file: OUT, service: a}\n", "include": "include: [OUT]\n" + svc + "tty: true\n",
+            "include env": "include: [{path: OUT, env_file: OUT}]\n",
+        }.items():
+            with self.subTest(name):
+                self.assertTrue(self.denied(body))
+
+
 class Catalog(unittest.TestCase):
     def test_bad_ids(self):
         for tid in ("../site", "", None, "nope", "site/", ["site"]):
@@ -103,7 +141,7 @@ class Catalog(unittest.TestCase):
                 catalog.load(tid)
 
     def test_plan_templates_and_texts(self):
-        self.assertEqual(set(catalog.load_all()), {"site", "site-https", "blog", "app", "db-postgres", "db-mysql", "db-redis"})
+        self.assertEqual(set(catalog.load_all()), {"site", "site-https", "blog", "app", "app-python", "app-node", "db-postgres", "db-mysql", "db-redis"})
         for lang in i18n.LANGS:
             keys = [f"template.{t}.name" for t in catalog.load_all()]
             keys += [f"create.box.{b}" for t in catalog.load_all().values() for b in t["diagram"]]

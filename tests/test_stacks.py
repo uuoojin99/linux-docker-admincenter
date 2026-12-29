@@ -80,7 +80,7 @@ class Base(unittest.TestCase):
         return self.store.get(r["data"]["job"])
 
     def create(self, **kw):
-        return self.job("docker_stack.create", **{"name": "my-db", "template": "db-postgres", "exposure": "local", "port": 15432, "domain": None, **kw})
+        return self.job("docker_stack.create", **{"name": "my-db", "template": "db-postgres", "exposure": "local", "port": 15432, "domain": None, "source": None, **kw})
 
     def composed(self):
         """compose 에 넘긴 하위 명령들"""
@@ -93,10 +93,11 @@ class Base(unittest.TestCase):
 
 class Deny(Base):
     def test_bad_values(self):
-        good = {"name": "a", "template": "site", "exposure": "local", "port": 8080, "domain": None}
+        good = {"name": "a", "template": "site", "exposure": "local", "port": 8080, "domain": None, "source": None}
         bad = [{**good, k: v} for k, vs in {
             "name": ("", "A", "../x", "a/b", "a\n", None, "x" * 41, "-p"), "template": ("../site", "nope", None, ["site"]),
             "exposure": ("all", None, ["lan"]), "port": (0, 80, 70000, "8080", True), "domain": ("a", "http://x.com", "x.com/", "x.com\n", "-a.com", "$(id).com", "x.com {", 5),
+            "source": ("x", {}, {"upload": "../x", "entry": None, "port": None}, {"upload": "a" * 32, "entry": "a.py; id", "port": 1}, {"upload": "a" * 32, "entry": "a.py", "port": 0}),
         }.items() for v in vs] + [{**good, "config": {}}, {k: v for k, v in good.items() if k != "port"}]
         for p in bad:
             with self.subTest(p=p):
@@ -116,6 +117,8 @@ class Deny(Base):
     def test_template_rules(self):
         self.assertRefused("invalid_param", exposure="internet")
         self.assertRefused("invalid_param", domain="x.com")
+        self.assertRefused("invalid_param", source={"upload": "a" * 32, "entry": None, "port": None})
+        self.assertRefused("invalid_param", template="app-python")
         self.assertRefused("invalid_param", template="site-https", exposure="internet", port=None)
         self.assertRefused("invalid_param", template="site-https", exposure="internet", port=9000, domain="x.com")
 
