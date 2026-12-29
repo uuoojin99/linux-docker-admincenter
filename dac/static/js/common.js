@@ -38,7 +38,9 @@ window.DAC = (() => {
     try { body = await r.json(); } catch (_) { /* 본문 없음 */ }
     if (!r.ok) {
       const msg = (body && body.error) || t("error.500");
-      const err = new Error(body && typeof body.detail === "string" && body.detail ? `${msg} (${body.detail})` : msg);
+      const d = body && body.detail;   // 도커가 준 원문이나 거부한 이유를 함께 보여 준다
+      const why = Array.isArray(d) ? d.map((v) => v.text || v.code).join(" ") : d && typeof d === "object" ? d.message : d;
+      const err = new Error(why ? `${msg} (${why})` : msg);
       err.status = r.status; err.code = body && body.code; err.detail = body && body.detail;
       throw err;
     }
@@ -382,6 +384,7 @@ window.DAC = (() => {
         continue;
       }
       title.textContent = t(`job.kind.${j.kind}`);
+      if (j.percent != null) { bar.max = 100; bar.value = j.percent; }
       if (j.log) { log.append(j.log); log.scrollTop = log.scrollHeight; }
       const more = j.offset > offset;
       offset = j.offset;

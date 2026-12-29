@@ -13,11 +13,13 @@ from .i18n import t
 from .target import BrokerError
 
 DENIED = {"policy_denied", "invalid_param", "unknown_action", "forbidden_peer", "bad_request", "request_too_large"}
-STATUS = {"job_busy": 409, "job_not_found": 404, "broker_unavailable": 503, "docker_unavailable": 503, "busy": 503, "invalid_param": 400, "bad_request": 400,
+STATUS = {"job_busy": 409, "job_not_found": 404, "container_not_found": 404, "image_not_found": 404, "container_running": 409,
+          "container_in_stack": 409, "name_in_use": 409, "image_in_use": 409, "image_tag_exists": 409, "registry_error": 502, "too_many_streams": 503,
+          "broker_unavailable": 503, "docker_unavailable": 503, "busy": 503, "invalid_param": 400, "bad_request": 400,
           "request_too_large": 413, "policy_denied": 403, "unknown_action": 403, "forbidden_peer": 403}
 
 
-def _actor() -> dict:
+def actor() -> dict:
     return {"user": context.user(), "source": context.source()}
 
 
@@ -28,19 +30,22 @@ def perform(action: str, params: dict, *, target: str | None = None, audit_param
     logged = params if audit_params is None else audit_params
     rec = dict(host=tgt.name, target=target, params=logged, **context.who())
     try:
-        res = tgt.call(action, params, actor=_actor(), timeout=timeout)
+        res = tgt.call(action, params, actor=actor(), timeout=timeout)
     except BrokerError as exc:
         codes = ""
         if exc.code == "policy_denied" and isinstance(exc.detail, list):   # 값 원문은 남기지 않는다
             codes = ": " + ",".join(sorted({str(v.get("code")) for v in exc.detail}))
         audit.record(action, "denied" if exc.code in DENIED else "failure", message=exc.code + codes, **rec)
         raise
-    audit.record(action, "success", command=res.get("commands") or None, **rec)
+    if isinstance(res.get("data"), dict) and res["data"].get("name"):   # 기록에는 ID 대신 이름을 남긴다
+        rec["target"] = res["data"]["name"]
+    job = res["data"].get("job") if isinstance(res.get("data"), dict) else None   # 결과가 아니라 요청이 성공한 것이다
+    audit.record(action, "success", command=res.get("commands") or None, message=f"job requested: {job}" if job else None, **rec)
     return res
 
 
 def query(action: str, params: dict | None = None) -> dict:
-    return context.target().call(action, params or {}, actor=_actor(), timeout=30)
+    return context.target().call(action, params or {}, actor=actor(), timeout=30)
 
 
 def error_text(code: str) -> str:

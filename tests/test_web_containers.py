@@ -1,0 +1,161 @@
+"""3단계 웹: 컨테이너 API, 감사 기록의 비밀값, 실제 waitress 위의 실시간 로그. 도커는 가짜다."""
+import json
+import os
+import socket
+import threading
+import unittest
+
+import _path  # noqa: F401
+import test_web
+from broker import server
+from dac.core import audit, sse
+from dac.engine import policy
+from dac.engine.dockerapi import Docker
+from dac.modules.dashboard import service as dash
+from fakecontainers import SECRET, StatefulDocker
+from fakedocker import wait_until
+
+
+class Base(test_web.Base):
+    def setUp(self):
+        super().setUp()
+        d = self.enterTemp()
+        self.fake = StatefulDocker(os.path.join(d, "d.sock")).start()
+        self.srv = server.BrokerServer(os.path.join(d, "b.sock"), allowed_uids=[os.getuid()], docker=Docker(self.fake.path),
+                                       settings={"stacks_dir": d}, journal=server.Journal(stream=None))
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        os.environ["DAC_BROKER_SOCK"] = self.srv.server_address
+        self.addCleanup(self.fake.stop)
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.login()
+
+    def enterTemp(self):
+        import tempfile
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        return t.name
+
+    def log(self):
+        with open(os.path.join(os.environ["DAC_HOME"], "audit.jsonl"), encoding="utf-8") as f:
+            return [json.loads(x) for x in f]
+
+
+class Deny(Base):
+    def test_unknown_op_and_csrf(self):
+        i = self.fake.add("web")
+        for op in ("exec", "commit", "export", "start/../kill", "wait"):
+            self.assertIn(self.send("POST", f"/api/containers/{i}/{op}").status_code, (404, 405))
+        self.assertEqual(self.send("POST", f"/api/containers/{i}/stop", csrf=False).status_code, 400)
+        self.assertEqual([r for r in self.fake.requests if r[0] != "GET"], [])
+
+    def test_restricted_reason_reaches_screen_and_audit(self):
+        i = self.fake.add("bad", "exited", host={"Privileged": True})
+        r = self.send("POST", f"/api/containers/{i}/start")
+        self.assertEqual((r.status_code, r.get_json()["detail"][0]["code"]), (403, "privileged"))
+        self.assertTrue(r.get_json()["detail"][0]["text"])
+        self.assertEqual((self.log()[-1]["result"], self.log()[-1]["message"]), ("denied", "policy_denied: privileged"))
+
+    def test_body_cannot_replace_the_target(self):
+        a, b = self.fake.add("a"), self.fake.add("b")
+        self.send("POST", f"/api/containers/{a}/stop", {"container": b})
+        self.assertEqual((self.fake.find("a")["State"]["Status"], self.fake.find("b")["State"]["Status"]), ("exited", "running"))
+
+    def test_env_values_not_in_audit(self):
+        r = self.send("POST", "/api/containers", {"name": "app", "image": "nginx:1.27", "ports": [], "exposure": "local", "volumes": [],
+                                                  "env": [{"name": "PW", "value": SECRET}], "restart": "no", "memory_mb": 64, "cpus": None})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        e = self.log()[-1]
+        self.assertEqual((e["target"], e["params"]["env"]), ("app", ["PW"]))
+        self.assertNotIn(SECRET, json.dumps(self.log()) + r.get_data(as_text=True))
+
+    def test_policy_codes_have_text(self):
+        from dac.core import i18n
+        self.assertEqual([c for c in policy.VIOLATIONS if f"policy.{c}" not in i18n.CATALOGS["ko"]], [])
+
+
+class Allow(Base):
+    def test_audit_has_name_not_id(self):
+        i = self.fake.add("web")
+        self.assertEqual(self.send("POST", f"/api/containers/{i}/stop").status_code, 200)
+        e = self.log()[-1]
+        self.assertEqual((e["action"], e["target"], e["result"], e["command"]), ("docker_container.stop", "web", "success", ["docker stop web"]))
+        self.assertEqual(audit.module_of("docker_image.pull"), "images")
+
+    def test_images_and_dashboard(self):
+        self.fake.add("web", ports=[{"IP": x, "PublicPort": 80, "PrivatePort": 80, "Type": "tcp"} for x in ("0.0.0.0", "::")])
+        self.fake.add("in", ports=[{"IP": "127.0.0.1", "PublicPort": 81, "PrivatePort": 80, "Type": "tcp"}])
+        self.assertEqual(self.get("/api/images/inspect?image=nginx:1.27").status_code, 200)
+        d = self.get("/api/dashboard").get_json()["data"]
+        self.assertEqual((d["counts"], d["open_ports"]), ({"total": 2, "running": 2}, [{"port": 80, "proto": "tcp", "name": "web"}]))
+        self.assertTrue(0 <= d["host"]["cpu"] <= 100 and d["host"]["mem_used"] < d["host"]["mem_total"])
+        self.assertTrue(dash.is_public(None) and dash.is_public("192.168.0.10") and not dash.is_public("::1"))
+
+    def test_pages(self):
+        for p in ("/dashboard", "/containers", "/images", "/engine"):
+            self.assertEqual(self.get(p).status_code, 200)
+
+
+class Logs(Base):
+    """실제 waitress 에서 로그 전달, 끊김 정리, 12개 제한."""
+
+    def setUp(self):
+        super().setUp()
+        from waitress.server import create_server
+        self.web = create_server(self.app, host="127.0.0.1", port=0, threads=32)
+        threading.Thread(target=self.web.run, daemon=True).start()
+        self.addCleanup(self.web.close)
+        self.addCleanup(lambda: wait_until(lambda: self.srv.streams_open == 0))
+        self.cookie = "; ".join(f"{c.name}={c.value}" for c in self.c.cookie_jar)
+        self.id = self.fake.add("web")
+
+    def test_short_id(self):   # 화면은 12자리 ID 를 쓴다
+        with self.open(self.id[:12]) as s:
+            self.assertIn(b"tick", self.read(s, b"tick"))
+
+    def open(self, cid=None, cookie=True):
+        s = socket.create_connection(("127.0.0.1", self.web.socket.getsockname()[1]), timeout=5)
+        s.sendall(f"GET /api/containers/{cid or self.id}/logs HTTP/1.1\r\nHost: 127.0.0.1:5100\r\n{f'Cookie: {self.cookie}' if cookie else 'X: y'}\r\n\r\n".encode())
+        return s
+
+    def read(self, s, needle):
+        buf = b""
+        while needle not in buf:
+            part = s.recv(65536)
+            if not part:
+                break
+            buf += part
+        return buf
+
+    def test_login_needed(self):
+        with self.open(cookie=False) as s:
+            self.assertIn(b"401", self.read(s, b"\r\n").split(b"\r\n")[0])
+
+    def test_lines_then_cleanup(self):
+        s = self.open()
+        got = self.read(s, b"tick 2")
+        self.assertIn(b"text/event-stream", got)
+        self.assertIn(b'"stream": "stderr"', got)
+        s.close()
+        self.assertTrue(wait_until(lambda: self.fake.log_streams_open == 0 and self.srv.streams_open == 0, 5))
+
+    def test_missing_container_says_why(self):
+        with self.open("nope") as s:
+            self.assertIn("찾을 수 없습니다", self.read(s, b"closed").decode())
+
+    def test_limit_and_other_requests_still_work(self):
+        socks = [self.open() for _ in range(sse.MAX_STREAMS)]
+        for s in socks:
+            self.assertIn(b"tick", self.read(s, b"tick"))
+        with self.open() as extra:
+            self.assertIn(b"too_many_streams", self.read(extra, b"too_many_streams"))
+        self.assertEqual(self.get("/api/containers").status_code, 200)
+        for s in socks:
+            s.close()
+        self.assertTrue(wait_until(lambda: self.srv.streams_open == 0, 5))
+        with self.open() as s:
+            self.assertIn(b"tick", self.read(s, b"tick"))
+
+
+if __name__ == "__main__":
+    unittest.main()

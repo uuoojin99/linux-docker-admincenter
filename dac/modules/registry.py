@@ -19,6 +19,9 @@ class Module:
 
 MODULES: tuple[Module, ...] = (
     Module("services", "server", "/", "home"),
+    Module("dashboard", "gauge", "/dashboard", "home", expert=True),
+    Module("containers", "package", "/containers", "sys", expert=True),
+    Module("images", "archive", "/images", "file", expert=True),
     Module("engine", "settings", "/engine", "sys", expert=True),
     Module("audit", "list", "/audit", "tool"),
 )

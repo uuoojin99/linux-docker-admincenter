@@ -292,8 +292,7 @@ class Texts(unittest.TestCase):
                 self.assertIn(k, ko)
         for a in actions.REGISTRY:
             self.assertIn(f"audit.module.{audit.module_of(a)}", ko)
-        for code in ops.STATUS:
-            self.assertIn(f"broker.{code}", ko)
+        self.assertEqual([c for c in ops.STATUS if f"broker.{c}" not in ko], [])
 
 
 class Deploy(unittest.TestCase):

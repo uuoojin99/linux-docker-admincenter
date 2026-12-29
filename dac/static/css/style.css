@@ -50,6 +50,8 @@ form.inline { display: inline; margin: 0; }
         font-size: .85rem; border: 1px solid var(--border); white-space: nowrap; }
 .chip.primary { color: var(--primary); border-color: var(--primary); }
 .chip.supp { color: var(--supp); border-color: var(--supp); }
+.chip.good { color: var(--good); border-color: var(--good); }
+.chip.warn { color: var(--warning); border-color: var(--warning); }
 .chip.danger { color: var(--danger); border-color: var(--danger); }
 .chip.muted-chip { color: var(--muted); }
 
@@ -115,7 +117,7 @@ select { padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 6
 .hero-meta { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .section-title { margin: 1.25rem 0 .6rem; }
 
-.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; }
 .stat { display: flex; flex-direction: column; gap: .35rem; background: var(--card);
         border: 1px solid var(--border); border-radius: 8px; padding: .9rem 1rem; }
 .stat-label { color: var(--muted); }
@@ -221,6 +223,10 @@ th.sortable[aria-sort=descending]::after { content: " ▼"; font-size: .7em; }
 .kv-inline { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: center; }
 .tree-1 { padding-left: 1.4rem !important; }
 .tree-2 { padding-left: 2.6rem !important; }
+.log-err { color: var(--danger); }
+.row-actions { display: flex; gap: .35rem; }
+.btn.link-btn { border: 0; background: none; padding: 0; color: var(--primary); font-weight: 600; text-align: left; }
+meter { width: 100%; }
 .job-log { max-height: 420px; overflow: auto; font-size: .8rem; }
 .pkg-list { max-height: 220px; overflow: auto; margin: .25rem 0; padding-left: 1.2rem; }
 tr.disabled-entry td { opacity: .55; }
@@ -476,6 +482,10 @@ html.nav-collapsed .nav-item.active::before { left: -7px; }
 
 /* 작업 진행 상황 */
 progress { width: 100%; accent-color: var(--accent); }
+.log-err { color: var(--danger); }
+.row-actions { display: flex; gap: .35rem; }
+.btn.link-btn { border: 0; background: none; padding: 0; color: var(--primary); font-weight: 600; text-align: left; }
+meter { width: 100%; }
 .job-log { max-height: 18rem; overflow: auto; white-space: pre-wrap; }
 
 /* 한 번만 보여 주는 키·복구 코드 */
