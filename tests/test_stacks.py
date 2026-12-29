@@ -136,6 +136,16 @@ class Deny(Base):
         os.makedirs(os.path.join(self.host.path(sj.STACKS), "z"))
         self.assertRefused("stack_exists", name="z")
 
+    def test_build_without_internet(self):
+        """아는 문구일 때만 인터넷 문제라고 말하고, 원문도 함께 보여 준다."""
+        self.host.fail["build"] = 1
+        self.host.extra = {"build": {"context": self.host.path(sj.STACKS) + "/my-db/app"}}
+        for out, code in (("x\nFailed to resolve 'pypi.org' ([Errno -3] Temporary failure in name resolution)", "build_no_network"), ("npm error code EAI_AGAIN", "build_no_network"), ("SyntaxError", "build_failed")):
+            self.host.out["build"] = out
+            j = self.create(template="app", port=18000)
+            self.assertEqual((j["state"], j["code"]), ("failed", code))
+            self.assertIn(out.splitlines()[-1], j["detail"])
+
     def test_no_lan_address(self):
         with open(self.host.path("/proc/net/fib_trie"), "w") as f:
             f.write("")

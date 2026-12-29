@@ -416,6 +416,10 @@ def save(host, name, cfg, exposure):
     _write(_state(host, name, "compose.json"), json.dumps(cfg), 0o600)
 
 
+# 빌드가 인터넷에 연결하지 못한 것이 분명한 문구만 (pip, npm, apt, curl)
+NO_NETWORK_RE = re.compile(r"Temporary failure in name resolution|Temporary failure resolving|EAI_AGAIN|Could not resolve host|Network is unreachable")
+
+
 def _compose(host, p, name, args, code, timeout=1800):
     """저장한 결과로만 실행한다. code 가 None 이면 실패해도 계속한다."""
     cmd = [*COMPOSE, "--progress", "plain", "-p", name, "-f", _state(host, name, "compose.json"), *args]
@@ -424,6 +428,8 @@ def _compose(host, p, name, args, code, timeout=1800):
     if rc != 0 and code:
         if PORT_BUSY_RE.search(out):
             raise JobError("port_in_use")
+        if code == "build_failed" and NO_NETWORK_RE.search(out):
+            code = "build_no_network"
         raise JobError(code, "\n".join([ln for ln in out.splitlines() if ln.strip()][-6:])[-1200:])
     return out
 

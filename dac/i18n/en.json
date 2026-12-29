@@ -511,6 +511,7 @@
  "job.error.backup_failed": "The backup failed. This is the original error.",
  "job.error.backup_not_found": "The backup was not found.",
  "job.error.build_failed": "The program could not be prepared. This is the original error.",
+ "job.error.build_no_network": "The internet could not be reached while preparing the program, so it was undone. Try again in a moment. If this continues, the server's firewall may be blocking Docker. This is the original error.",
  "job.error.compose_invalid": "The service settings could not be read. This is the original error.",
  "job.error.config_log_driver": "This server uses its own logging method, so log settings cannot be changed.",
  "job.error.config_rejected": "Docker did not accept these settings, so nothing was changed.",
