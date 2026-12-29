@@ -39,6 +39,14 @@ def _ver(s):
         return 0, 0
 
 
+def _message(raw):
+    """오류 응답의 본문 → 도커가 준 문구"""
+    try:
+        return json.loads(raw).get("message", "")
+    except (ValueError, AttributeError):
+        return raw.decode(errors="replace")
+
+
 class UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, path, timeout=None):
         super().__init__("localhost", timeout=timeout)
@@ -100,8 +108,8 @@ class Docker:
             path += "?" + urllib.parse.urlencode(query)
         return path
 
-    def request(self, method, path, *, query=None, body=None, versioned=True):
-        conn = self._conn()
+    def request(self, method, path, *, query=None, body=None, versioned=True, timeout="default"):
+        conn = self._conn(timeout)
         try:
             headers = {"Host": "docker"}
             data = None
@@ -116,11 +124,7 @@ class Docker:
         finally:
             conn.close()
         if resp.status >= 400:
-            try:
-                msg = json.loads(raw).get("message", "")
-            except ValueError:
-                msg = raw.decode(errors="replace")
-            raise DockerError(resp.status, msg)
+            raise DockerError(resp.status, _message(raw))
         if not raw:
             return None
         if resp.getheader("Content-Type", "").startswith("application/json"):
@@ -146,7 +150,57 @@ class Docker:
         return self.request("GET", "/info")
 
     def start(self, ref):
-        self.request("POST", f"/containers/{urllib.parse.quote(ref, safe='')}/start")
+        self.container_post(ref, "start")
+
+    # ---------- 컨테이너 ----------
+    def container_post(self, ref, op, query=None, body=None):
+        """op 는 코드에 적힌 것만 온다 (container_actions.py). 멈추는 데 시간이 걸릴 수 있어 넉넉히 기다린다."""
+        return self.request("POST", f"/containers/{urllib.parse.quote(ref, safe='')}/{op}", query=query, body=body,
+                            timeout=max(self.timeout, 75))
+
+    def container_create(self, name, body):
+        return self.request("POST", "/containers/create", query={"name": name}, body=body)
+
+    def container_delete(self, ref):
+        self.request("DELETE", f"/containers/{urllib.parse.quote(ref, safe='')}", query={"v": "0", "force": "0"})
+
+    def volume(self, name):
+        return self.request("GET", f"/volumes/{urllib.parse.quote(name, safe='')}")
+
+    # ---------- 이미지 (이름은 params.is_image 를 통과한 것) ----------
+    def images(self):
+        return self.request("GET", "/images/json")
+
+    def image(self, ref):
+        return self.request("GET", f"/images/{urllib.parse.quote(ref, safe='/:@')}/json")
+
+    def image_history(self, ref):
+        return self.request("GET", f"/images/{urllib.parse.quote(ref, safe='/:@')}/history")
+
+    def image_tag(self, ref, repo, tag):
+        self.request("POST", f"/images/{urllib.parse.quote(ref, safe='/:@')}/tag", query={"repo": repo, "tag": tag})
+
+    def image_delete(self, ref):
+        self.request("DELETE", f"/images/{urllib.parse.quote(ref, safe='/:@')}", query={"force": "0", "noprune": "0"})
+
+    def distribution(self, ref):
+        return self.request("GET", f"/distribution/{urllib.parse.quote(ref, safe='/:@')}/json")
+
+    def pull(self, name, tag):
+        """진행 상황(JSON 한 줄씩)을 낸다. 5분 동안 아무 소식이 없으면 실패로 본다."""
+        conn = self._conn(timeout=300)
+        try:
+            conn.request("POST", self._path("/images/create", {"fromImage": name, "tag": tag}), headers={"Host": "docker"})
+            resp = conn.getresponse()
+            if resp.status >= 400:
+                raise DockerError(resp.status, _message(resp.read()))
+            for line in resp:
+                if line.strip():
+                    yield json.loads(line)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            raise DockerUnavailable(e) from None
+        finally:
+            conn.close()
 
     def inspect(self, ref):
         return self.request("GET", f"/containers/{urllib.parse.quote(ref, safe='')}/json")
@@ -163,11 +217,7 @@ class Docker:
         if resp.status >= 400:
             raw = resp.read()
             conn.close()
-            try:
-                msg = json.loads(raw).get("message", "")
-            except ValueError:
-                msg = raw.decode(errors="replace")
-            raise DockerError(resp.status, msg)
+            raise DockerError(resp.status, _message(raw))
         return Stream(conn, resp), tty
 
     @staticmethod

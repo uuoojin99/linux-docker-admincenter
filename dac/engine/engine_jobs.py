@@ -17,9 +17,10 @@ RECOMMENDED = {"live_restore": True, "log_max_size": "10m", "log_max_file": 3}
 
 
 class Progress:
-    def __init__(self, step, log):
+    def __init__(self, step, log, percent=lambda n: None):
         self.step = step
         self.log = log
+        self.percent = percent
 
 
 # ---------------- 값 검사 (중개 서비스와 실행기가 각각 부른다) ----------------
@@ -43,8 +44,8 @@ SPEC = {
 }
 
 
-def validate(kind, params):
-    spec = SPEC.get(kind)
+def validate(kind, params, kinds=SPEC):
+    spec = kinds.get(kind)
     if spec is None:
         raise JobError("invalid_param", "kind")
     if not isinstance(params, dict) or set(params) != set(spec):

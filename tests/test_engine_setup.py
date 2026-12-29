@@ -10,7 +10,7 @@ import _path  # noqa: F401
 from broker import job
 from broker.server import Journal
 from dac.engine import engine_jobs as ej
-from dac.engine import hostinfo
+from dac.engine import hostinfo, jobkinds
 from dac.engine.jobs import JobError, Store
 from fakehost import V1, V2, V3, FakeHost
 
@@ -250,12 +250,12 @@ class Texts(unittest.TestCase):
         import re
         from dac.core import i18n
         src = ""
-        for f in ("dac/engine/engine_jobs.py", "dac/engine/jobs.py", "broker/job.py"):
+        for f in ("dac/engine/engine_jobs.py", "dac/engine/image_actions.py", "dac/engine/jobs.py", "broker/job.py"):
             with open(os.path.join(_path.ROOT, f), encoding="utf-8") as fh:
                 src += fh.read()
         codes = set(re.findall(r'JobError\("(\w+)"', src)) | set(re.findall(r'\], "(\w+)"(?!:)', src)) | {"internal_error", "job_interrupted"}
         keys = [f"job.error.{c}" for c in codes - {"job_busy", "job_not_found"}]
-        keys += [f"job.step.{s}" for s in re.findall(r'p\.step\("(\w+)"\)', src)] + [f"job.kind.{k}" for k in ej.JOBS]
+        keys += [f"job.step.{s}" for s in re.findall(r'p\.step\("(\w+)"\)', src)] + [f"job.kind.{k}" for k in jobkinds.JOBS]
         self.assertGreater(len(keys), 25)
         for lang in i18n.LANGS:
             self.assertEqual([k for k in keys if k not in i18n.CATALOGS[lang]], [])

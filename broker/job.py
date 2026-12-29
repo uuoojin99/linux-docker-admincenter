@@ -8,7 +8,7 @@ import sys
 import time
 
 from broker.server import Journal
-from dac.engine import engine_jobs
+from dac.engine import engine_jobs, jobkinds
 from dac.engine.hostinfo import Host
 from dac.engine.jobs import EXPIRE, ID_RE, JobError, Store
 
@@ -49,10 +49,11 @@ class Runner:
             job = s.get(jid)
             if time.time() - float(req.get("created") or 0) > EXPIRE:
                 raise JobError("job_expired")
-            engine_jobs.validate(kind, params)
+            jobkinds.validate(kind, params)
             s.update(jid, state="running", started=time.time())
-            progress = engine_jobs.Progress(lambda step: s.update(jid, step=step), lambda line: s.add_log(jid, line))
-            result = engine_jobs.JOBS[kind](self.host, params, progress)
+            progress = engine_jobs.Progress(lambda step: s.update(jid, step=step), lambda line: s.add_log(jid, line),
+                                            lambda n: s.update(jid, percent=n))
+            result = jobkinds.JOBS[kind](self.host, params, progress)
         except JobError as e:
             code, detail = e.code, e.detail
         except Exception as e:  # noqa: BLE001 - 모르는 오류도 화면에 알린다

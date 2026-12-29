@@ -3,46 +3,14 @@
 여기 없는 작업은 실행하지 않는다. 각 작업은 웹의 검사를 믿지 않고 값을 다시 검사한 뒤에만 도커를 부른다.
 오래 걸리는 작업은 여기서 직접 하지 않고 요청만 남긴다 (jobs.py). 새 작업은 화면이 생기는 단계에서 등록한다.
 """
-import re
 import threading
 import time
 from collections import namedtuple
 
-from . import engine_jobs, hostinfo, policy
+from . import container_actions, hostinfo, image_actions, jobkinds, policy
 from .dockerapi import DockerError, DockerUnavailable
 from .jobs import JobError
-
-# 정규식은 fullmatch 로 쓴다 ($ 는 끝의 줄바꿈을 허용하므로)
-CONTAINER_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
-STACK_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
-
-
-class ActionError(Exception):
-    def __init__(self, code, detail=None):
-        super().__init__(code)
-        self.code = code
-        self.detail = detail
-
-
-# ---------------- 값 검사 ----------------
-def _only(params, allowed):
-    extra = set(params) - set(allowed)
-    if extra:
-        raise ActionError("invalid_param", f"unknown: {sorted(extra)}"[:200])
-
-
-def _str(params, key, regex):
-    v = params.get(key)
-    if not isinstance(v, str) or not regex.fullmatch(v):
-        raise ActionError("invalid_param", key)
-    return v
-
-
-def _int(params, key, lo, hi, default):
-    v = params.get(key, default)
-    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
-        raise ActionError("invalid_param", key)
-    return v
+from .params import STACK_RE, ActionError, integer, only, text
 
 
 class Context:
@@ -78,13 +46,13 @@ class Context:
 
 # ---------------- 작업 ----------------
 def ping(ctx, p):
-    _only(p, [])
+    only(p, [])
     return {"data": {"time": time.time()}, "commands": []}
 
 
 def engine_status(ctx, p):
     """도커가 없거나 멈춘 것은 오류가 아니라 상태로 돌려준다 (화면이 다음 할 일을 안내)."""
-    _only(p, [])
+    only(p, [])
     try:
         info = ctx.docker.negotiate()
     except DockerUnavailable as e:
@@ -95,7 +63,7 @@ def engine_status(ctx, p):
 
 def engine_check(ctx, p):
     """설치 상태와, 도커가 다시 시작될 때 잠시 멈추는 컨테이너."""
-    _only(p, [])
+    only(p, [])
     data = hostinfo.check(ctx.host)
     try:
         data["running"] = sorted((c.get("Names") or ["?"])[0].lstrip("/") for c in ctx.docker.containers()
@@ -108,7 +76,7 @@ def engine_check(ctx, p):
 def _submit(kind):
     def fn(ctx, p):
         try:
-            engine_jobs.validate(kind, p)
+            jobkinds.validate(kind, p)
             return {"data": {"job": ctx.jobs.submit(kind, p, ctx.actor)}, "commands": []}
         except JobError as e:
             raise ActionError(e.code, e.detail) from None
@@ -116,8 +84,8 @@ def _submit(kind):
 
 
 def job_get(ctx, p):
-    _only(p, ["id", "offset"])
-    offset = _int(p, "offset", 0, 2 ** 31, 0)
+    only(p, ["id", "offset"])
+    offset = integer(p, "offset", 0, 2 ** 31, 0)
     try:
         data = ctx.jobs.get(p.get("id"))
         data["log"], data["offset"] = ctx.jobs.log(p["id"], offset)
@@ -127,45 +95,14 @@ def job_get(ctx, p):
 
 
 def job_list(ctx, p):
-    _only(p, [])
+    only(p, [])
     return {"data": [ctx.jobs.get(j) for j in ctx.jobs.ids()[:10]], "commands": []}
-
-
-def container_list(ctx, p):
-    _only(p, [])
-    rows = []
-    for c in ctx.docker.containers(all=True):
-        labels = c.get("Labels") or {}
-        rows.append({
-            "id": c.get("Id", "")[:12],
-            "name": (c.get("Names") or ["?"])[0].lstrip("/"),
-            "image": c.get("Image"),
-            "state": c.get("State"),
-            "status": c.get("Status"),
-            "stack": labels.get("com.docker.compose.project"),
-            "managed": labels.get("dac.managed") == "true",
-        })
-    return {"data": rows, "commands": ["docker ps -a"]}
-
-
-def container_logs(ctx, p):
-    _only(p, ["container", "tail"])
-    ref = _str(p, "container", CONTAINER_RE)
-    tail = _int(p, "tail", 0, 5000, 100)
-    stream, tty = ctx.docker.logs_stream(ref, tail=tail, follow=True)
-    ctx.on_cancel(stream.close)
-    try:
-        yield {"event": "start", "commands": [f"docker logs -f --tail {tail} {ref}"]}
-        for name, line in ctx.docker.iter_log_lines(stream, tty):
-            yield {"event": "line", "stream": name, "line": line}
-    finally:
-        stream.close()
 
 
 def stack_check(ctx, p):
     """펼친 compose 설정을 정책과 대조한다. 저장하거나 실행하지 않는다."""
-    _only(p, ["name", "config", "exposure"])
-    name = _str(p, "name", STACK_RE)
+    only(p, ["name", "config", "exposure"])
+    name = text(p, "name", STACK_RE)
     exposure = p.get("exposure", "local")
     if not isinstance(exposure, str) or exposure not in policy.EXPOSURES:
         raise ActionError("invalid_param", "exposure")
@@ -184,10 +121,9 @@ REGISTRY = {
     "docker_broker.ping": Action("call", ping, (), True),
     "docker_engine.status": Action("call", engine_status, (), True),
     "docker_engine.check": Action("call", engine_check, (), True),
-    **{k: Action("call", _submit(k), tuple(s for s in spec if s != "confirm"), False) for k, spec in engine_jobs.SPEC.items()},
+    **{k: Action("call", _submit(k), tuple(s for s in spec if s != "confirm"), False) for k, spec in jobkinds.SPEC.items()},
     "docker_job.get": Action("call", job_get, ("id",), True),
     "docker_job.list": Action("call", job_list, (), True),
-    "docker_container.list": Action("call", container_list, (), True),
-    "docker_container.logs": Action("stream", container_logs, ("container", "tail"), False),
+    **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS}.items()},
     "docker_stack.check": Action("call", stack_check, ("name", "exposure"), False),
 }

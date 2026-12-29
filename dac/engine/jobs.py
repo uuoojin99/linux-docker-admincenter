@@ -68,7 +68,7 @@ class Store:
             d = self._dir(jid)
             os.mkdir(d, 0o700)
             self._write(os.path.join(d, "job.json"), {
-                "id": jid, "kind": kind, "state": "queued", "step": None, "code": None, "detail": None, "result": None,
+                "id": jid, "kind": kind, "state": "queued", "step": None, "percent": None, "code": None, "detail": None, "result": None,
                 "user": actor.get("user"), "source": actor.get("source"), "created": now, "finished": None})
             req = os.path.join(d, "request")   # 다 쓴 뒤 요청함으로 옮긴다
             self._write(req, {"id": jid, "kind": kind, "params": params, "created": now})

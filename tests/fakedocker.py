@@ -7,6 +7,7 @@ import socketserver
 import struct
 import threading
 import time
+import urllib.parse
 
 
 def frame(kind, data):
@@ -65,6 +66,8 @@ class FakeDocker:
                 if not m:
                     return self._json(404, {"message": "page not found"})
                 p = m.group(2)
+                if self._extra("GET", p, m.group(3)):
+                    return None
                 if p == "/containers/json":
                     rows = [{"Id": c["Id"], "Names": [c["Name"]], "Image": c["Config"]["Image"],
                              "State": c["State"]["Status"], "Status": "Up", "Labels": {}}
@@ -72,7 +75,7 @@ class FakeDocker:
                     return self._json(200, rows)
                 m2 = re.match(r"^/containers/([^/]+)/(json|logs)$", p)
                 if m2:
-                    c = fake.containers.get(m2.group(1))
+                    c = fake.find(m2.group(1))
                     if not c:
                         return self._json(404, {"message": f"No such container: {m2.group(1)}"})
                     if m2.group(2) == "json":
@@ -114,11 +117,40 @@ class FakeDocker:
                         fake.log_streams_open -= 1
                         fake.log_streams_closed += 1
 
+            def _extra(self, method, p, query):
+                """하위 클래스의 handle() 이 (코드, 내용) 을 돌려주면 그것으로 답한다. 내용이 bytes 면 그대로 보낸다."""
+                r = fake.handle(method, urllib.parse.unquote(p), dict(urllib.parse.parse_qsl((query or "")[1:])),
+                                self._body() if method == "POST" and hasattr(fake, "stateful") else None)
+                if r is None:
+                    return False
+                code, obj = r
+                if code in (204, 304):
+                    self.send_response(code)
+                    self.end_headers()
+                elif isinstance(obj, bytes):
+                    self.send_response(code)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(obj)))
+                    self.end_headers()
+                    self.wfile.write(obj)
+                else:
+                    self._json(code, obj)
+                return True
+
+            def do_DELETE(self):
+                with fake.lock:
+                    fake.requests.append(("DELETE", self.path))
+                m = re.match(r"^/v(\d+\.\d+)(/.*?)(\?.*)?$", self.path)
+                if not (m and self._extra("DELETE", m.group(2), m.group(3))):
+                    self._json(404, {"message": "page not found"})
+
             def do_POST(self):
                 with fake.lock:
                     fake.requests.append(("POST", self.path))
                 m = re.match(r"^/v(\d+\.\d+)(/.*?)(\?.*)?$", self.path)
                 p = m.group(2) if m else ""
+                if self._extra("POST", p, m.group(3) if m else ""):
+                    return None
                 m2 = re.match(r"^/containers/([^/]+)/exec$", p)
                 if m2:
                     self._body()
@@ -158,6 +190,12 @@ class FakeDocker:
         self.server = S(path, H)
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05},
                                        daemon=True)
+
+    def find(self, ref):
+        return self.containers.get(ref)
+
+    def handle(self, method, path, query, body):
+        return None
 
     def start(self):
         self.thread.start()
