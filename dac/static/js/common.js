@@ -244,17 +244,6 @@ window.DAC = (() => {
     return ok;
   }
 
-  // ------------------------------------------------------------ ?q= 로 화면의 필터 입력란 채우기 (통합 검색에서 이동)
-  (() => {
-    const q = new URLSearchParams(location.search).get("q");
-    const input = document.querySelector("input[data-url-filter]");
-    if (!q || !input) return;
-    input.value = q.slice(0, 100);
-    // 검색 결과가 기본 필터(예: 일반 사용자만)에 가려지지 않도록 지정된 체크박스를 끈다
-    const off = input.dataset.urlUncheck && document.querySelector(input.dataset.urlUncheck);
-    if (off) off.checked = false;
-  })();
-
   // ------------------------------------------------------------ 화면 설정 쿠키 (서버가 첫 화면부터 적용 → 깜빡임 없음)
   function setPref(name, value) {
     document.cookie = `${name}=${value}; path=/; max-age=31536000; SameSite=Strict`;
@@ -283,41 +272,6 @@ window.DAC = (() => {
     });
     if (media && media.addEventListener) media.addEventListener("change", render);
     render();
-  })();
-
-  // ------------------------------------------------------------ 왼쪽 메뉴 접기·펴기 (쿠키 dac_nav)
-  (function navToggle() {
-    const btn = document.getElementById("nav-toggle");
-    if (!btn) return;
-    const root = document.documentElement;
-    btn.addEventListener("click", () => {
-      const collapsed = root.classList.toggle("nav-collapsed");
-      setPref("dac_nav", collapsed ? "collapsed" : "open");
-      const tip = collapsed ? btn.dataset.expand : btn.dataset.collapse;
-      btn.setAttribute("aria-expanded", String(!collapsed));
-      btn.title = tip; btn.setAttribute("aria-label", tip);
-    });
-  })();
-
-  // ------------------------------------------------------------ 휴대폰: 왼쪽 메뉴 서랍 (☰ 로 열고, ✕·바깥·Esc 로 닫기)
-  (function navDrawer() {
-    const openBtn = document.getElementById("nav-open");
-    const nav = document.getElementById("sidebar");
-    const backdrop = document.getElementById("nav-backdrop");
-    if (!openBtn || !nav || !backdrop) return;
-    const root = document.documentElement;
-    const set = (open) => {
-      root.classList.toggle("nav-drawer", open);
-      backdrop.hidden = !open;
-      openBtn.setAttribute("aria-expanded", String(open));
-      if (open) (nav.querySelector(".nav-item.active") || nav.querySelector(".nav-item"))?.focus();
-      else if (nav.contains(document.activeElement)) openBtn.focus();
-    };
-    openBtn.addEventListener("click", () => set(true));
-    document.getElementById("nav-close")?.addEventListener("click", () => set(false));
-    backdrop.addEventListener("click", () => set(false));
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("nav-drawer")) set(false); });
-    window.matchMedia("(min-width: 769px)").addEventListener?.("change", (m) => { if (m.matches) set(false); });
   })();
 
   // ------------------------------------------------------------ 모달: 배경(바깥) 클릭으로 닫기
@@ -445,7 +399,7 @@ window.DAC = (() => {
 
   // 모든 화면의 메뉴에 확인하지 않은 알림 수를 보여 준다
   async function alertBadge() {
-    const a = document.querySelector('#sidebar a[href="/monitor"] .nav-text');
+    const a = document.querySelector('.mainnav a[href="/servers"]');
     if (!a) return;
     let n = 0;
     try { n = (await getJSON("/api/alerts/count")).data.alerts; } catch (e) { return; }   // 배지 때문에 화면에 오류를 띄우지 않는다

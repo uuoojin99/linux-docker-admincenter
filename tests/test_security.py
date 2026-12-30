@@ -45,28 +45,33 @@ class Security(StackBase):
         return self.fake.containers[i]
 
     def scan(self):
-        r = self.call("docker_security.scan")
-        self.assertTrue(r["ok"], r)
-        return r["data"]
+        """켜져 있는 컨테이너마다 고칠 것"""
+        out = {}
+        for c in self.fake.containers.values():
+            r = self.call("docker_security.container", container=c["Name"][1:])
+            self.assertTrue(r["ok"], r)
+            out[r["data"]["name"]] = r["data"]["findings"]
+        return out
+
+    def engine(self):
+        return self.call("docker_security.engine")["data"]["findings"]
 
     def test_params(self):
-        self.assertEqual(self.call("docker_security.scan", container="x")["code"], "invalid_param")
+        self.assertEqual(self.call("docker_security.container")["code"], "invalid_param")
+        self.assertEqual(self.call("docker_security.engine", x=1)["code"], "invalid_param")
 
     def test_ten_weak_containers(self):
         for name, (host, mounts, _code) in WEAK.items():
             self.fake.add(name, host=host, mounts=mounts)
-        d = self.scan()
-        found = {c["name"]: {f["code"]: f["level"] for f in c["findings"]} for c in d["containers"]}
+        found = {n: {f["code"]: f["level"] for f in fs} for n, fs in self.scan().items()}
         for name, (_h, _m, code) in WEAK.items():
             self.assertEqual(found[name].get(code), "high", name)
         self.assertGreaterEqual(len(WEAK), 10)
-        self.assertEqual((d["score"], d["counts"]["high"] >= 10), (0, True))
 
     def test_safe_container_is_clean(self):
         """멀쩡한 것을 위험하다고 하지 않는다."""
         self.safe("ok", mounts=[{"Type": "volume", "Name": "d", "Destination": "/d", "RW": True}, *bind("/srv/dac/stacks/ok/site", False)])
-        d = self.scan()
-        self.assertEqual((d["score"], d["containers"][0]["findings"], d["engine"]), (100, [], []))
+        self.assertEqual((self.scan(), self.engine()), ({"ok": []}, []))
 
     def test_open_db_scope(self):
         for i, (ip, want) in enumerate((("127.0.0.1", False), ("192.168.0.10", False), ("0.0.0.0", True), ("::", True))):
@@ -78,7 +83,7 @@ class Security(StackBase):
         self.fake.add("a")
         d = self.scan()
         self.assertNotIn(SECRET, json.dumps(d))
-        self.assertEqual([f["detail"] for f in d["containers"][0]["findings"] if f["code"] == "password_env"], [["DB_PASSWORD"]])
+        self.assertEqual([f["detail"] for f in d["a"] if f["code"] == "password_env"], [["DB_PASSWORD"]])
 
     def test_small_things(self):
         c = self.safe("a")
@@ -99,24 +104,14 @@ class Security(StackBase):
         os.makedirs(self.host.path("/etc"), exist_ok=True)
         with open(self.host.path("/etc/group"), "w") as f:
             f.write("docker:x:999:kim\n")
-        self.assertEqual([(f["code"], f["detail"]) for f in self.scan()["engine"]], [("docker_group", ["kim"])])
-
-    def test_container_vanishes(self):
-        i = self.fake.add("gone")
-        self.safe("stay")
-        old = self.fake.handle
-        self.fake.handle = lambda m, path, q, b: (404, {"message": "no such container"}) if path == f"/containers/{i}/json" else old(m, path, q, b)
-        self.assertEqual([c["name"] for c in self.scan()["containers"]], ["stay"])
-
-    def test_score(self):
-        self.assertEqual([sec.score(x) for x in ([], ["low"] * 50, ["medium"], ["high", "medium", "low"], ["high"] * 9)], [100, 90, 92, 71, 0])
+        self.assertEqual([(f["code"], f["detail"]) for f in self.engine()], [("docker_group", ["kim"])])
 
     def test_every_policy_code_is_known_and_has_text(self):
         everything = {"HostConfig": {"Privileged": True, "PidMode": "host", "IpcMode": "host", "NetworkMode": "host", "UsernsMode": "host", "UTSMode": "host", "CgroupnsMode": "host",
                                      "Devices": [1], "CapAdd": ["ALL"], "SecurityOpt": ["seccomp=unconfined"]}, "Mounts": bind("/run/docker.sock") + bind("/etc")}
         self.assertLessEqual({v["code"] for v in policy.check_container(everything)}, set(sec.CHECKS))
         for lang in i18n.LANGS:
-            keys = [f"security.{c}.{k}" for c in (*sec.CHECKS, *sec.ENGINE_CHECKS) for k in ("title", "fix")] + [f"security.level.{x}" for x in sec.COST]
+            keys = [f"security.{c}.{k}" for c in (*sec.CHECKS, *sec.ENGINE_CHECKS) for k in ("title", "fix")] + [f"security.level.{x}" for x in (sec.HIGH, sec.MID, sec.LOW)]
             self.assertEqual([k for k in keys if k not in i18n.CATALOGS[lang]], [])
 
 

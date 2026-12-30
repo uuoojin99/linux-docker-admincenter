@@ -1,10 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="module-head"><h1>{{ t('module.containers.name') }}</h1>
-  <button class="btn small-btn" id="refresh" type="button">{{ t('common.refresh') }}</button></div>
-<p class="lead">{{ t('module.containers.desc') }}</p>
-<div id="detail"></div>
-<div id="results" aria-live="polite"></div>
-<div id="containers"><p class="muted">{{ t('common.loading') }}</p></div>
+<h1 class="sr">{{ t('module.containers.name') }}</h1>
+<div id="bar" class="bar"></div>
+<div id="servers"><p class="muted">{{ t('common.loading') }}</p></div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/containers.js') }}"></script>{% endblock %}
+{% block aside %}<aside id="panel" hidden aria-label="{{ t('box.panel') }}"></aside>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/chart.js') }}"></script><script src="{{ url_for('static', filename='js/containers.js') }}"></script>{% endblock %}

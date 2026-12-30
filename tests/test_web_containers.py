@@ -11,7 +11,6 @@ from broker import server
 from dac.core import audit, sse
 from dac.engine import policy
 from dac.engine.dockerapi import Docker
-from dac.modules.dashboard import service as dash
 from fakecontainers import SECRET, StatefulDocker
 from fakehost import fake_host
 from fakedocker import wait_until
@@ -83,14 +82,17 @@ class Allow(Base):
         self.assertEqual((e["action"], e["target"], e["result"], e["command"]), ("docker_container.stop", "web", "success", ["docker stop web"]))
         self.assertEqual(audit.module_of("docker_image.pull"), "images")
 
-    def test_images_and_dashboard(self):
+    def test_images_and_overview(self):
         self.fake.add("web", ports=[{"IP": x, "PublicPort": 80, "PrivatePort": 80, "Type": "tcp"} for x in ("0.0.0.0", "::")])
         self.fake.add("in", ports=[{"IP": "127.0.0.1", "PublicPort": 81, "PrivatePort": 80, "Type": "tcp"}])
         self.assertEqual(self.get("/api/images/inspect?image=nginx:1.27").status_code, 200)
-        d = self.get("/api/dashboard").get_json()["data"]
-        self.assertEqual((d["counts"], d["open_ports"]), ({"total": 2, "running": 2}, [{"port": 80, "proto": "tcp", "name": "web"}]))
-        self.assertTrue(0 <= d["host"]["cpu"] <= 100 and d["host"]["mem_used"] < d["host"]["mem_total"])
-        self.assertTrue(dash.is_public(None) and dash.is_public("192.168.0.10") and not dash.is_public("::1"))
+        d = self.get("/api/overview").get_json()["data"]
+        self.assertEqual({c["name"]: [(p["public"], p["scope"]) for p in c["ports"]] for c in d["containers"]}, {"in": [(81, "local")], "web": [(80, "internet")]})
+        cid = d["containers"][0]["id"]
+        self.assertIn("password_env", [f["code"] for f in self.get(f"/api/containers/{cid}").get_json()["data"]["findings"]])
+        old = self.fake.handle
+        self.fake.handle = lambda m, p, q, b: (200, {"SecurityOptions": []}) if p == "/info" else old(m, p, q, b)
+        self.assertIn("no_seccomp", [f["code"] for f in self.get("/api/engine/security").get_json()["data"]["findings"]])
 
     def test_network_volume_cleanup(self):
         self.fake.add_volume("v")
@@ -100,10 +102,6 @@ class Allow(Base):
         self.assertEqual((self.log()[-1]["target"], audit.module_of(self.log()[-1]["action"])), ("v", "volumes"))
         self.assertEqual(self.send("POST", "/api/networks/remove", {"network": "host", "confirm": "host"}).status_code, 409)
         self.assertEqual(self.send("POST", "/api/cleanup/cache").get_json()["data"], {"reclaimed": 500})
-
-    def test_pages(self):
-        for p in ("/dashboard", "/containers", "/images", "/networks", "/volumes", "/cleanup", "/engine"):
-            self.assertEqual(self.get(p).status_code, 200)
 
 
 class Logs(Base):

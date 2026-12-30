@@ -51,8 +51,10 @@ def main():
                 pass
         for name, hc in [*((n, h) for n, (h, _c) in WEAK.items()), ("safe", SAFE)]:
             made.append(docker.container_create(f"dacverify-weak-{name}", {"Image": image, "User": "999", "HostConfig": hc, "ExposedPorts": {"5432/tcp": {}}})["Id"])
-        d = security.scan(ctx, {})["data"]
-        found = {c["name"]: {f["code"] for f in c["findings"] if f["level"] == "high"} for c in d["containers"]}
+        found = {}
+        for i in made:
+            d = security.container(ctx, {"container": i})["data"]
+            found[d["name"]] = {f["code"] for f in d["findings"] if f["level"] == "high"}
         for name, (_h, code) in WEAK.items():
             report(f"취약한 컨테이너를 찾음: {name} ({code})", code in found.get(f"dacverify-weak-{name}", ()))
         report("안전한 컨테이너는 위험이 없음", found.get("dacverify-weak-safe") == set())

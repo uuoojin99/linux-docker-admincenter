@@ -1,4 +1,4 @@
-"""모니터링: 자원 그래프, 알림, 최근 이벤트."""
+"""서버: 자원 그래프, 알림, 최근 이벤트. 컨테이너 상세의 그래프도 여기서 읽는다."""
 from flask import Blueprint, render_template, request
 
 from dac.core import ops
@@ -6,7 +6,7 @@ from dac.core import ops
 bp = Blueprint("monitor", __name__)
 
 
-@bp.get("/monitor")
+@bp.get("/servers")
 def page():
     return render_template("modules/monitor.html", active_module="monitor")
 

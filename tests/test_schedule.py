@@ -48,7 +48,7 @@ class Base(DataBase):
         return self.call("docker_backup.schedules")["data"][0]
 
     def problems(self):
-        return {p["code"] for p in self.call("docker_stack.diagnose")["data"]["problems"] if p["code"].startswith("backup")}
+        return {s["backup"] for s in self.call("docker_container.overview")["data"]["stacks"] if s["backup"]}
 
 
 class Deny(Base):

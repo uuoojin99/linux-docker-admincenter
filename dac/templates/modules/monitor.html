@@ -4,4 +4,4 @@
 <p class="lead">{{ t('module.monitor.desc') }}</p>
 <div id="monitor" aria-live="polite"><p class="muted">{{ t('common.loading') }}</p></div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/monitor.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/chart.js') }}"></script><script src="{{ url_for('static', filename='js/monitor.js') }}"></script>{% endblock %}

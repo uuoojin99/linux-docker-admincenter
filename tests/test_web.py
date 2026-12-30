@@ -22,7 +22,6 @@ from dac.core.target import BrokerError  # noqa: E402
 from dac.engine import actions  # noqa: E402
 from dac.engine.dockerapi import Docker  # noqa: E402
 from dac.modules.registry import MODULES  # noqa: E402
-from dac.modules.services import service  # noqa: E402
 from dac.web import create_app  # noqa: E402
 from fakedocker import FakeDocker  # noqa: E402
 from fakehost import fake_host
@@ -141,29 +140,29 @@ class DenyWithoutLogin(Base):
         secret = totp.new_secret()
         totp.enroll("admin", secret, totp.code_at(secret, time.time() - 30))
         self.assertIn("otp", self.login().get_data(as_text=True))
-        self.assertEqual(self.get("/api/services").status_code, 401)
+        self.assertEqual(self.get("/api/overview").status_code, 401)
         form = {"stage": "otp", "csrf_token": token(self.get("/login").get_data(as_text=True))}
         self.assertEqual(self.c.post("/login", base_url=LOCAL, data={**form, "otp": "000000x"}).status_code, 401)
         r = self.c.post("/login", base_url=LOCAL, data={**form, "otp": totp.code_at(secret)})
         self.assertEqual(r.status_code, 302)
-        self.assertEqual(self.get("/api/services").status_code, 200)
+        self.assertEqual(self.get("/api/overview").status_code, 200)
 
 
 class DenyStaleSession(Base):
     def test_revoked_deleted_and_expired(self):
         self.login()
         sessions.remove_others(None)
-        self.assertEqual(self.get("/api/services").status_code, 401)
+        self.assertEqual(self.get("/api/overview").status_code, 401)
         auth.set_password("second", PW)
         self.login(user="second")
         auth.delete_admin("second")
-        self.assertEqual(self.get("/api/services").status_code, 401)
+        self.assertEqual(self.get("/api/overview").status_code, 401)
         for ahead in (auth.IDLE_TIMEOUT + 5, auth.MAX_AGE + 5):
             c = self.app.test_client()
             self.login(c)
             now = time.time()
             with mock.patch("dac.core.auth.time.time", return_value=now + ahead):
-                self.assertEqual(self.get("/api/services", c).status_code, 401)
+                self.assertEqual(self.get("/api/overview", c).status_code, 401)
 
 
 class DenyAdminChanges(Base):
@@ -211,7 +210,7 @@ class DenyThroughOps(Base):
 class Pages(Base):
     def test_pages_and_headers(self):
         self.login()
-        for path in ("/", "/audit", "/admins", "/sessions"):
+        for path in ("/", *(m.path for m in MODULES), "/admins", "/sessions"):
             for lang in i18n.LANGS:
                 self.c.set_cookie("127.0.0.1", "dac_lang", lang)
                 r = self.get(path)
@@ -232,13 +231,34 @@ class Pages(Base):
         r = self.get("/api/nope")
         self.assertEqual((r.status_code, r.get_json()["ok"], r.get_json()["code"]), (404, False, "error.404"))
 
-    def test_services_states(self):
+    def test_overview_states(self):
         self.login()
-        self.assertEqual(self.get("/api/services").get_json()["data"]["state"], "broker_down")
-        self.start_broker()
-        d = self.get("/api/services").get_json()
-        self.assertTrue(d["ok"])
-        self.assertEqual((d["data"]["state"], len(d["data"]["services"])), ("ready", 3))
+        self.assertEqual(self.get("/api/overview").get_json()["data"], {"state": "broker_down"})
+        srv = self.start_broker()
+        d = self.get("/api/overview").get_json()["data"]
+        self.assertEqual((d["state"], [c["name"] for c in d["containers"]]), ("ready", ["priv1", "tty1", "web1"]))
+        srv.docker.sock = "/nonexistent.sock"   # 도커가 멈춤
+        self.assertIn(self.get("/api/overview").get_json()["data"]["state"], ("docker_stopped", "docker_missing"))
+
+    def test_unknown_server_is_refused(self):
+        """모르는 서버를 지금 서버로 대신하지 않는다."""
+        srv = self.start_broker()
+        self.login()
+        self.assertEqual(self.get("/api/servers").get_json()["data"]["servers"][0]["id"], "local")
+        self.assertEqual(self.get("/api/overview?server=local").status_code, 200)
+        n = len(srv.journal.entries)
+        for name in ("nope", "", "../local"):
+            self.assertEqual(self.get(f"/api/overview?server={name}").status_code, 404)
+            self.assertEqual(self.send("POST", f"/api/containers/web1/stop?server={name}").status_code, 404)
+        self.assertEqual(len(srv.journal.entries), n)
+
+    def test_four_menus(self):
+        self.login()
+        for path, tabs in (("/", 0), ("/images", 5), ("/engine", 2), ("/audit", 0), ("/compose", 0)):
+            html = self.get(path).get_data(as_text=True)
+            nav = html.split('class="mainnav"')[1].split("</nav>")[0]
+            self.assertEqual((nav.count("<a "), nav.count("aria-current")), (4, 1), path)
+            self.assertEqual(html.split('class="tabs"')[1].split("</nav>")[0].count("<a ") if tabs else html.count('class="tabs"'), tabs, path)
 
     def csrf(self):
         import re
@@ -251,14 +271,8 @@ class Pages(Base):
 
     def test_removed_addresses(self):
         self.login()
-        for m, p in (("GET", "/create"), ("GET", "/api/create"), ("POST", "/api/uploads"), ("POST", "/api/stacks/create"), ("POST", "/api/stacks/update"), ("GET", "/api/security/images"), ("POST", "/api/security/scan_images")):
+        for m, p in (("GET", "/create"), ("GET", "/api/create"), ("POST", "/api/uploads"), ("POST", "/api/stacks/create"), ("POST", "/api/stacks/update"), ("GET", "/dashboard"), ("GET", "/topology"), ("GET", "/api/problems"), ("GET", "/api/security")):
             self.assertIn(self.send(m, p, {}).status_code if m == "POST" else self.get(p).status_code, (404, 405), p)
-
-    def test_group(self):
-        rows = service.group([{"name": "a-1", "stack": "a", "state": "running", "managed": True},
-                              {"name": "a-2", "stack": "a", "state": "exited", "managed": True},
-                              {"name": "a", "stack": None, "state": "exited", "managed": False}])
-        self.assertEqual([(r["name"], r["state"], r["managed"]) for r in rows], [("a", "partial", True), ("a", "stopped", False)])
 
     def test_admin_and_totp_flow(self):
         self.login()

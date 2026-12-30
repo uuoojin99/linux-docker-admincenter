@@ -1,7 +1,7 @@
 "use strict";
 // 도커 관리: 버전, 설정, 제거. 바꾸는 일은 모두 작업으로 실행하고 진행 상황을 보여 준다.
 (() => {
-  const { t, el, getJSON, send, showError, form, confirmTyped, watchJob } = window.DAC;
+  const { t, el, chip, getJSON, send, showError, form, confirmTyped, watchJob } = window.DAC;
   const box = document.getElementById("engine");
   const jobBox = document.getElementById("job");
   const short = (v) => v.replace(/^\d+:/, "").replace(/-.*/, "");
@@ -58,11 +58,19 @@
       if (v) await run("remove", { confirm: v.confirm });
     }, "danger"));
 
+  // 도커 자체의 위험한 설정. 없으면 보이지 않는다
+  function safety(list) {
+    return list.length ? el("section", { class: "card spaced" }, el("h2", {}, t("security.engine")), el("ul", { class: "findings" }, list.map((f) => el("li", { class: "finding" },
+      chip(t(`security.level.${f.level}`), f.level === "high" ? "danger" : "warn"), " ", el("b", {}, t(`security.${f.code}.title`)), f.detail.length ? el("span", { class: "muted" }, ` (${f.detail.join(", ")})`) : null, el("p", {}, t(`security.${f.code}.fix`)))))) : null;
+  }
+
   async function load() {
     const e = (await getJSON("/api/engine")).data;
     if (e.job) return watch(e.job);
-    box.replaceChildren(...(e.current ? [versionCard(e), configCard(e), removeCard(e)]
-      : [el("section", { class: "card" }, el("p", {}, t("engine.not_installed")), el("a", { class: "btn primary", href: "/" }, t("module.services.name")))]));
+    const safeBox = el("div", {});
+    if (e.current) getJSON("/api/engine/security").then((r) => safeBox.replaceChildren(safety(r.data.findings) ?? ""), () => {});   // 도커가 멈춰 있으면 점검할 수 없다
+    box.replaceChildren(...(e.current ? [versionCard(e), configCard(e), safeBox, removeCard(e)]
+      : [el("section", { class: "card" }, el("p", {}, t("engine.not_installed")), el("a", { class: "btn primary", href: "/" }, t("nav.containers")))]));
     return null;
   }
 

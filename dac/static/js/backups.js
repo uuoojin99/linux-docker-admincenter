@@ -39,8 +39,8 @@
         await send("/api/backups/unschedule", "POST", { name });
         await load();
       })),
-    s.warning ? el("div", { class: "spaced-top" }, el("p", { class: "error", role: "alert" }, t(`problems.${s.warning}.title`), s.warning === "backup_failed" ? ` (${fmtTime(s.at)})` : ""),
-      el("p", {}, s.warning === "backup_failed" ? t(`job.error.${s.code}`) : t("problems.backup_late.body")), s.warning === "backup_failed" && s.detail ? el("pre", {}, s.detail) : null) : null);
+    s.warning ? el("div", { class: "spaced-top" }, el("p", { class: "error", role: "alert" }, t(`problem.${s.warning}`), s.warning === "backup_failed" ? ` (${fmtTime(s.at)})` : ""),
+      el("p", {}, s.warning === "backup_failed" ? t(`job.error.${s.code}`) : t("problem.backup_late.body")), s.warning === "backup_failed" && s.detail ? el("pre", {}, s.detail) : null) : null);
   }
   function card(name, stack, list, s) {
     return el("section", { class: "card spaced" }, el("div", { class: "svc-card" }, el("h2", {}, name, " ", stack ? null : chip(t("backup.deleted"), "")),

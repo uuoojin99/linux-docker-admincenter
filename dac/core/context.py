@@ -1,7 +1,7 @@
 """현재 작업 주체 (관리자·인터페이스·출발지)와 대상 서버.
 
 웹 요청 안에서는 Flask 세션·요청에서 읽고, 요청 밖(CLI)에서는 기본값을 쓴다.
-대상 서버는 1.0 까지 지금 서버('local') 하나다. 여러 서버(10단계)는 target() 만 바꾸면 된다.
+대상 서버는 주소의 ?server= 로 고르고, 없으면 지금 서버('local')다. 노드(15단계)는 target() 만 바꾸면 된다.
 """
 from __future__ import annotations
 
@@ -31,6 +31,10 @@ def who() -> dict:
 
 
 def target():
+    """모르는 서버면 지금 서버로 대신하지 않고 거부한다. 엉뚱한 서버의 것을 멈추지 않게."""
+    name = request.args.get("server", "local") if has_request_context() else "local"
+    if name != _target.LOCAL_TARGET.name:
+        raise _target.BrokerError("server_not_found")
     return _target.LOCAL_TARGET
 
 

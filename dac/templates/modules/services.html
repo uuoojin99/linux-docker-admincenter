@@ -1,8 +1,0 @@
-{% extends "base.html" %}
-{% block content %}
-<div class="module-head"><h1>{{ t('module.services.name') }}</h1>
-  <button class="btn small-btn" id="refresh" type="button">{{ t('common.refresh') }}</button></div>
-<p class="lead">{{ t('module.services.desc') }}</p>
-<div id="services" aria-live="polite"><p class="muted">{{ t('services.loading') }}</p></div>
-{% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/services.js') }}"></script>{% endblock %}

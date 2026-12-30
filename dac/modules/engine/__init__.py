@@ -33,3 +33,9 @@ def api_run(name: str):
 def api_job(job_id: str):
     offset = request.args.get("offset", "0")
     return ops.done(**ops.query("docker_job.get", {"id": job_id, "offset": int(offset) if offset.isdigit() else -1})["data"])
+
+
+@bp.get("/api/engine/security")
+def api_security():
+    """도커 자체의 위험한 설정"""
+    return ops.done(ops.query("docker_security.engine"))

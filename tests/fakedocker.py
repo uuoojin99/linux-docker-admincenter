@@ -192,7 +192,7 @@ class FakeDocker:
                                        daemon=True)
 
     def find(self, ref):
-        return self.containers.get(ref)
+        return self.containers.get(ref) or next((c for c in self.containers.values() if c["Id"] == ref), None)
 
     def handle(self, method, path, query, body):
         return None

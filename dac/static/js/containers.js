@@ -1,206 +1,440 @@
 "use strict";
-// 컨테이너: 목록·검색, 일괄 작업(미리보기 → 항목별 결과), 상세 정보, 실시간 로그, 만들기.
+// 첫 화면: 서버마다 컨테이너 상자를 늘어놓고, 누르면 오른쪽에서 상세를 연다. 4초마다 새로 읽는다.
+// 서버마다 따로 읽으므로 한 서버가 느리거나 끊겨도 나머지는 그대로다.
 (() => {
-  const { t, el, chip, fmt, button, pool, runEach, getJSON, send, showError, act, form, confirmTyped, confirmSimple } = window.DAC;
-  const box = document.getElementById("containers");
-  const detailBox = document.getElementById("detail");
-  const resultBox = document.getElementById("results");
-  const KIND = { running: "good", restarting: "danger", dead: "danger", paused: "warn" };
-  const UP = ["running", "paused", "restarting"];
-  let rows = [];
-  const picked = new Set();
-  const filter = { q: "", state: "" };
+  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct } = window.DAC;
+  const $ = (id) => document.getElementById(id);
+  const bar = $("bar"), area = $("servers"), panel = $("panel"), layout = panel.parentElement;
+  const EVERY = 4000, NO_LINK = ["bridge", "host", "none"], UP = ["running", "paused", "restarting"];
+  const servers = [];   // {id, name, data, seen, lost, busy: Map(이름 → 문구), loading}
+  const ui = { q: "", srv: "", st: "", lines: false, sel: null, hover: null, folded: new Set() };   // sel: {srv, kind: "box" | "stack", name, tab}
+  const u = (path, s) => `${path}${path.includes("?") ? "&" : "?"}server=${encodeURIComponent(s.id)}`;
+  const keyOf = (s, name) => `${s.id}/${name}`;
+  const find = (key) => { for (const s of servers) for (const c of s.data?.containers || []) if (keyOf(s, c.name) === key) return [s, c]; return null; };
+  const stackOf = (s, name) => (s.data?.stacks || []).find((x) => x.name === name);
+  const membersOf = (s, name) => (s.data?.containers || []).filter((c) => c.stack === name);
 
-  const stateChip = (c) => [chip(t(`containers.state.${c.state}`), KIND[c.state] || ""),
-    c.health ? chip(t(`containers.health.${c.health}`), c.health === "unhealthy" ? "danger" : c.health === "healthy" ? "good" : "") : null];
-  const portText = (p) => `${p.ip === "0.0.0.0" || p.ip === "::" || !p.ip ? "*" : p.ip}:${p.public} → ${p.private}/${p.proto}`;
-  const portList = (ports) => [...new Set(ports.map(portText))].join(", ");
-
-  // ------------------------------------------------------------ 일괄 작업
-  // 실행하지 않을 이유. 없으면 null
-  function skip(op, c, d) {
-    if (!d) return "gone";
-    if (op === "stop" && !UP.includes(c.state)) return "stopped";
-    if (op === "start" && c.state === "running") return "running";
-    if (op !== "stop" && op !== "remove" && d.restricted.length) return "restricted";
-    if (op === "remove" && UP.includes(c.state)) return "must_stop";
-    return null;
+  // ------------------------------------------------------------ 상태: 모양 + 글자 + 색
+  function status(s, c) {
+    if (s.busy.has(c.name)) return ["busy", "◌", s.busy.get(c.name)];
+    if (s.lost) return ["off", "?", t("box.unknown")];
+    if (c.problem?.level === "bad") return ["bad", "✕", t(`problem.${c.problem.code}`, { code: c.exit })];
+    if (c.state !== "running") return c.state === "paused" ? ["warn", "‖", t("containers.state.paused")] : ["stop", "■", t(c.state === "exited" ? "box.stopped" : `containers.state.${c.state}`)];
+    if (c.problem) return ["warn", "!", t(`problem.${c.problem.code}`)];
+    return c.health === "starting" ? ["busy", "◌", t("box.starting")] : ["ok", "●", t("box.running")];
   }
-  async function bulk(op) {
-    const list = rows.filter((c) => picked.has(c.id));
-    const info = {};
-    await pool(list, async (c) => { info[c.id] = await getJSON(`/api/containers/${c.id}`).then((r) => r.data, () => null); });
-    const plan = list.map((c) => ({ c, why: skip(op, c, info[c.id]) })).sort((a, b) => !!b.why - !!a.why);   // 건너뛰는 것을 먼저 보여 준다
-    const todo = plan.filter((p) => !p.why);
-    const effect = (p) => p.why ? t(`containers.skip.${p.why}`)
-      : op === "stop" || op === "restart" ? [t(`containers.effect.${op}`), p.c.ports.length ? t("containers.effect.ports", { ports: portList(p.c.ports) }) : "",
-        info[p.c.id].restricted.length ? t("containers.effect.no_return") : ""].filter(Boolean).join(" ") : t(`containers.effect.${op}`);
-    const table = el("div", { class: "table-wrap log-pre" }, el("table", { class: "data-table" }, el("tbody", {},
-      plan.map((p) => el("tr", {}, el("td", {}, el("b", {}, p.c.name)), el("td", { class: p.why ? "muted" : "" }, effect(p)))))));
-    const title = t(`containers.bulk.${op}`, { n: todo.length });
-    const intro = el("div", {}, plan.length > todo.length ? el("p", {}, t("containers.skipping", { n: plan.length - todo.length })) : null, table);
-    if (!todo.length) { await form({ title: t("containers.nothing"), intro, fields: [], submit: t("common.close"), noCancel: true, wide: true }); return; }
-    const ok = op === "remove" ? await confirmTyped({ title, message: intro, expect: t("common.delete"), submit: title })
-      : await form({ title, intro, fields: [], submit: title, danger: op === "stop", wide: true });
-    if (!ok) return;
-
-    await runEach(resultBox, title, todo, (p) => p.c.name, ({ c }) => send(`/api/containers/${c.id}/${op}`, "POST", op === "remove" ? { confirm: c.name } : {}));
-    picked.clear();
-    await load();
+  const mark = ([cls, icon]) => el("i", { class: `st ${cls}`, "aria-hidden": "true" }, icon);
+  const ago = (iso) => { const sec = (Date.now() - new Date(iso)) / 1000; return !iso || iso.startsWith("0001") || !(sec >= 0) ? "" : sec < 60 ? t("box.just_now") : fmt.duration(sec); };
+  const joined = (a, b) => a !== b && a.networks.some((n) => !NO_LINK.includes(n) && b.networks.includes(n));
+  const meter = (value, max) => { const p = Math.min(100, value / max * 100), bar_ = el("span", {}); bar_.style.width = `${p}%`; return el("span", { class: `meter ${p > 90 ? "critical" : p > 80 ? "warning" : ""}` }, bar_); };
+  function spark(h) {
+    const v = h.slice(-24), m = Math.max(5, ...v);
+    return svg("svg", { class: "spark", viewBox: "0 0 72 18", width: 72, height: 18, "aria-hidden": "true" }, svg("polyline", { points: v.map((x, i) => `${(72 - (v.length - 1 - i) * 72 / 23).toFixed(1)},${(16 - x / m * 14).toFixed(1)}`).join(" ") }));
   }
 
-  // ------------------------------------------------------------ 상세 정보와 로그
-  let logs = null;
-  function closeDetail() { if (logs) logs.close(); logs = null; detailBox.replaceChildren(); }
-
-  function logCard(c) {
-    const pre = el("pre", { class: "log-pre", tabindex: "0", "aria-label": t("containers.logs") });
-    const status = el("span", { class: "muted small", "aria-live": "polite" });
-    const follow = el("input", { type: "checkbox" });
-    follow.checked = true;
-    logs = new EventSource(`/api/containers/${c.id}/logs?tail=200`);
-    logs.onopen = () => { pre.replaceChildren(); status.textContent = t("containers.logs_live"); };
-    logs.onmessage = (e) => {
-      const ev = JSON.parse(e.data);
-      if (ev.event === "line") {
-        pre.append(el("span", { class: ev.stream === "stderr" ? "log-err" : "" }, ev.line + "\n"));
-        while (pre.childNodes.length > 2000) pre.firstChild.remove();
-        if (follow.checked) pre.scrollTop = pre.scrollHeight;
-      } else if (ev.event === "end" || ev.event === "closed" || ev.event === "error") {
-        e.target.close();
-        status.textContent = ev.error || t("containers.logs_end");
-      }
-    };
-    logs.onerror = (e) => { status.textContent = t(e.target.readyState === EventSource.CLOSED ? "containers.logs_failed" : "containers.logs_retry"); };
-    return el("section", { class: "card spaced" }, el("h2", {}, t("containers.logs")),
-      el("div", { class: "toolbar" }, el("label", {}, follow, " ", t("containers.logs_follow")), button(t("containers.logs_clear"), () => pre.replaceChildren()), status), pre);
+  // 상자에는 네 가지만: 상태와 이름, CPU·메모리, 접속 포트, 문제
+  function inner(s, c) {
+    const st = status(s, c), run = c.state === "running", since = !run && !s.busy.has(c.name) ? ago(c.since) : "";
+    return [el("span", { class: "c-top" }, mark(st), el("b", {}, c.name)),
+      st[0] === "ok" ? el("span", { class: "sr" }, st[2]) : el("span", { class: `c-msg ${st[0]}` }, st[2]),
+      since ? el("small", { class: "muted" }, since) : null,
+      run && c.cpu != null ? el("span", { class: "c-row" }, el("span", {}, "CPU ", el("b", { class: "n" }, pct(c.cpu))), c.history.length > 1 ? spark(c.history) : null) : null,
+      run && c.mem != null ? el("span", { class: "c-row" }, el("span", {}, `${t("box.mem")} `, el("b", { class: "n" }, fmt.bytes(c.mem)), c.limit ? ` / ${fmt.bytes(c.limit)}` : "")) : null,
+      run && c.mem != null && c.limit ? meter(c.mem, c.limit) : null,
+      el("span", { class: "c-ports" }, c.ports.length ? c.ports.map((p) => el("span", { class: `port-tag ${p.scope}` }, `:${p.public} `, el("small", {}, t(`box.scope.${p.scope}`)))) : el("small", { class: "muted" }, t("box.no_ports")))].filter(Boolean);
   }
-
-  async function detail(id) {
-    closeDetail();
-    const c = (await getJSON(`/api/containers/${id}`)).data;
-    const again = async () => { await load(); await detail(id); };
-    const run = (op, body = {}) => act(send(`/api/containers/${c.id}/${op}`, "POST", body), again);
-    const running = c.state === "running", stopped = !UP.includes(c.state);
-    const kv = (k, v) => v == null || v === "" ? [] : [el("dt", {}, t(`containers.d.${k}`)), el("dd", {}, v)];
-    const buttons = [
-      stopped && !c.restricted.length ? button(t("containers.op.start"), () => run("start"), "primary") : null,
-      running ? button(t("containers.op.stop"), async () => {
-        if (await confirmSimple(t("containers.op.stop"), [t("containers.effect.stop"), c.restricted.length ? t("containers.effect.no_return") : ""].join(" "), t("containers.op.stop"), true)) await run("stop");
-      }) : null,
-      running && !c.restricted.length ? button(t("containers.op.restart"), () => run("restart")) : null,
-      running ? button(t("containers.op.pause"), () => run("pause")) : null,
-      c.state === "paused" ? button(t("containers.op.unpause"), () => run("unpause"), "primary") : null,
-      !stopped ? button(t("containers.op.kill"), async () => { if (await confirmSimple(t("containers.op.kill"), t("containers.kill_body"), t("containers.op.kill"), true)) await run("kill"); }) : null,
-      button(t("containers.op.update"), async () => {
-        const v = await form({ title: t("containers.op.update"), intro: t("containers.update_body"), submit: t("common.apply"), fields: [
-          { name: "memory_mb", label: t("containers.f.memory"), type: "number", value: c.memory ? Math.round(c.memory / 1048576) : "", attrs: { min: "6" } },
-          { name: "cpus", label: t("containers.f.cpus"), type: "number", value: c.cpus || "", attrs: { min: "0.01", step: "0.01" } },
-          { name: "restart", label: t("containers.f.restart"), type: "select", value: c.restart, options: restartOptions() }] });
-        if (v) await run("update", { memory_mb: v.memory_mb ? Number(v.memory_mb) : null, cpus: v.cpus ? Number(v.cpus) : null, restart: v.restart });
-      }),
-      c.stack ? null : button(t("containers.op.rename"), async () => {
-        const v = await form({ title: t("containers.op.rename"), fields: [{ name: "name", label: t("containers.f.name"), value: c.name, required: true }] });
-        if (v && v.name !== c.name) await run("rename", v);
-      }),
-      stopped ? button(t("common.delete"), async () => {
-        const v = await confirmTyped({ title: t("containers.op.remove"), message: t("containers.effect.remove"), expect: c.name });
-        if (v && await act(send(`/api/containers/${c.id}/remove`, "POST", v))) { closeDetail(); await load(); }
-      }, "small-btn danger") : null,
-      button(t("common.close"), closeDetail)];
-    detailBox.replaceChildren(el("section", { class: "card" }, el("h2", {}, c.name, " ", stateChip(c)),
-      c.restricted.length ? el("p", { class: "warn-text" }, t("containers.restricted"), " ", c.restricted.map((r) => t(`policy.${r}`)).join(" ")) : null,
-      el("div", { class: "toolbar" }, buttons),
-      el("dl", { class: "kv" }, kv("image", c.image), kv("error", c.error), kv("exit_code", stopped && c.exit_code != null ? `${c.exit_code}${c.oom ? ` (${t("containers.oom")})` : ""}` : null),
-        kv("started", c.started && !c.started.startsWith("0001") ? new Date(c.started).toLocaleString() : null), kv("restart", t(`containers.restart.${c.restart}`)),
-        kv("memory", c.memory ? fmt.bytes(c.memory) : t("containers.unlimited")), kv("cpus", c.cpus || t("containers.unlimited")),
-        kv("ports", portList(c.ports)), kv("networks", c.networks.map((n) => n.ip ? `${n.name} (${n.ip})` : n.name).join(", ")),
-        kv("mounts", c.mounts.map((m) => `${m.source} → ${m.target}${m.writable ? "" : ` (${t("containers.readonly")})`}`).join(", ")),
-        kv("env", c.env.length ? c.env.join(", ") : null), kv("stack", c.stack))), logCard(c));
-    detailBox.scrollIntoView({ block: "start" });
-  }
-
-  // ------------------------------------------------------------ 만들기
-  const restartOptions = () => ["unless-stopped", "always", "on-failure", "no"].map((v) => ({ value: v, label: t(`containers.restart.${v}`) }));
-  // 한 줄에 하나씩 적은 값을 나눈다. 모양이 다르면 오류
-  function lines(text, regex, map, key) {
-    return text.split("\n").map((s) => s.trimEnd()).filter(Boolean).map((s) => {
-      const m = regex.exec(s);
-      if (!m) throw new Error(t("containers.bad_line", { field: t(`containers.f.${key}`), line: key === "env" ? s.split("=")[0] : s }));
-      return map(m);
-    });
-  }
-  const parse = (v) => ({ name: v.name, image: v.image, exposure: v.exposure, restart: v.restart,
-    ports: lines(v.ports, /^\s*(\d+):(\d+)(?:\/(tcp|udp))?$/, (m) => ({ host: Number(m[1]), container: Number(m[2]), proto: m[3] || "tcp" }), "ports"),
-    env: lines(v.env, /^([A-Za-z_]\w*)=(.*)$/, (m) => ({ name: m[1], value: m[2] }), "env"),
-    volumes: lines(v.volumes, /^\s*([a-z0-9][a-z0-9_-]*):(\/\S+)$/, (m) => ({ key: m[1], target: m[2] }), "volumes"),
-    memory_mb: v.memory_mb ? Number(v.memory_mb) : null, cpus: null });
-
-  async function create() {
-    const tags = (await getJSON("/api/images")).data.flatMap((i) => i.tags).sort();
-    if (!tags.length) {
-      if (await confirmSimple(t("containers.create"), t("containers.no_images"), t("module.images.name"))) location.href = "/images";
-      return;
-    }
-    const v = await form({ title: t("containers.create"), submit: t("containers.create"),
-      validate: (x) => { try { parse(x); return null; } catch (err) { return err.message; } },
-      fields: [
-        { name: "name", label: t("containers.f.name"), required: true, help: t("containers.f.name_help") },
-        { name: "image", label: t("containers.f.image"), type: "select", options: tags.map((x) => ({ value: x })) },
-        { name: "ports", label: t("containers.f.ports"), type: "textarea", placeholder: "8080:80", help: t("containers.f.ports_help") },
-        { name: "exposure", label: t("containers.f.exposure"), type: "select", value: "local", options: ["local", "internet"].map((x) => ({ value: x, label: t(`containers.exposure.${x}`) })) },
-        { name: "volumes", label: t("containers.f.volumes"), type: "textarea", placeholder: "data:/var/lib/data", help: t("containers.f.volumes_help") },
-        { name: "env", label: t("containers.f.env"), type: "textarea", placeholder: "TZ=Asia/Seoul", help: t("containers.f.env_help") },
-        { name: "memory_mb", label: t("containers.f.memory"), type: "number", value: "512", attrs: { min: "6" } },
-        { name: "restart", label: t("containers.f.restart"), type: "select", value: "unless-stopped", options: restartOptions() }] });
-    if (!v) return;
-    const body = parse(v);
-    if (body.exposure === "internet" && body.ports.length && !await confirmSimple(t("containers.public_title"), t("containers.public_body"), t("containers.create"), true)) return;
-    const r = await act(send("/api/containers", "POST", body), load);
-    if (r) await detail(r.data.id);
+  const sign = (s, c) => JSON.stringify([status(s, c), c.cpu, c.mem, c.limit, c.history, c.ports, c.state === "running" ? 0 : ago(c.since)]);
+  function box(s, c) {
+    const b = el("button", { type: "button", class: `box ${status(s, c)[0]}`, "data-key": keyOf(s, c.name) }, inner(s, c));
+    b.sign = sign(s, c);
+    return b;
   }
 
   // ------------------------------------------------------------ 목록
-  const bulkBar = el("div", { class: "toolbar" });
-  const tableBox = el("div", {});
-  function renderBulk() {
-    bulkBar.replaceChildren(el("span", { class: "muted" }, t("containers.picked", { n: picked.size })),
-      ...["start", "stop", "restart", "remove"].map((op) => {
-        const b = button(op === "remove" ? t("common.delete") : t(`containers.op.${op}`), () => bulk(op), op === "remove" ? "small-btn danger" : "small-btn");
-        b.disabled = !picked.size;
-        return b;
-      }));
+  function shown(s, c) {
+    if (ui.srv && s.id !== ui.srv) return false;
+    if (ui.st === "run" && c.state !== "running" || ui.st === "stop" && c.state === "running" || ui.st === "prob" && !c.problem) return false;
+    const q = ui.q.toLowerCase();
+    return !q || [c.name, c.stack || "", c.image].some((x) => x.toLowerCase().includes(q));
   }
-  function renderTable() {
-    const q = filter.q.toLowerCase();
-    const shown = rows.filter((c) => (!filter.state || (filter.state === "unhealthy" ? c.health === "unhealthy" : filter.state === "running" ? c.state === "running" : c.state !== "running"))
-      && [c.name, c.image, c.stack || ""].some((s) => s.toLowerCase().includes(q)));
-    const all = el("input", { type: "checkbox", "aria-label": t("containers.pick_all") });
-    all.checked = shown.length > 0 && shown.every((c) => picked.has(c.id));
-    all.addEventListener("change", () => { shown.forEach((c) => all.checked ? picked.add(c.id) : picked.delete(c.id)); renderTable(); });
-    tableBox.replaceChildren(shown.length ? el("section", { class: "card table-wrap" }, el("table", { class: "data-table" },
-      el("thead", {}, el("tr", {}, el("th", {}, all), ["name", "state", "image", "ports", "stack"].map((k) => el("th", {}, t(`containers.d.${k}`))))),
-      el("tbody", {}, shown.map((c) => {
-        const cb = el("input", { type: "checkbox", "aria-label": c.name });
-        cb.checked = picked.has(c.id);
-        cb.addEventListener("change", () => { if (cb.checked) picked.add(c.id); else picked.delete(c.id); renderBulk(); all.checked = shown.every((x) => picked.has(x.id)); });
-        return el("tr", {}, el("td", {}, cb), el("td", {}, button(c.name, () => detail(c.id), "link-btn")), el("td", {}, stateChip(c)),
-          el("td", {}, c.image), el("td", {}, portList(c.ports)), el("td", {}, c.stack || ""));
-      })))) : el("section", { class: "card" }, el("p", {}, t(rows.length ? "containers.no_match" : "containers.none"))));
-    renderBulk();
+  const stackBad = (s, name) => { const x = stackOf(s, name); return x && (x.problem || x.backup); };
+  const problems = () => servers.filter((s) => !s.lost && s.data).reduce((n, s) => n + (s.data.containers || []).filter((c) => c.problem).length + (s.data.stacks || []).filter((x) => x.problem || x.backup).length, 0);
+
+  function group(s, name, cs) {
+    const x = stackOf(s, name), f = ui.folded.has(keyOf(s, name)), all = membersOf(s, name), up = all.some((c) => UP.includes(c.state)), bad = stackBad(s, name);
+    const fold = el("button", { type: "button", class: "fold", "aria-expanded": String(!f), "aria-label": t(f ? "box.unfold" : "box.fold", { name }), "data-fold": keyOf(s, name) }, f ? "▸" : "▾");
+    fold.addEventListener("click", () => { if (f) ui.folded.delete(keyOf(s, name)); else ui.folded.add(keyOf(s, name)); draw(); });
+    const title = el("button", { type: "button", class: "grp-n", "data-stack": keyOf(s, name) }, name, " ", el("small", { class: "muted" }, String(all.length)), bad ? el("span", { class: "c-msg warn" }, ` ! ${t(`problem.${bad}`)}`) : null);
+    title.addEventListener("click", () => open(s, "stack", name));
+    const op = up ? "stop" : "start";
+    const b = s.lost || !all.length ? null : button(t(up ? "box.stop_all" : "box.start_all"), () => powerAll(s, name, op));
+    if (b && all.some((c) => s.busy.has(c.name))) b.disabled = true;
+    return el("div", { class: "grp", role: "group", "aria-label": t("box.group", { name }) }, el("div", { class: "grp-h" }, el("span", { class: "grp-t" }, fold, title), b), f || !cs.length ? null : el("div", { class: "cards" }, cs.map((c) => box(s, c))));
   }
-  async function load() {
-    rows = (await getJSON("/api/containers")).data.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    for (const id of [...picked]) if (!rows.some((c) => c.id === id)) picked.delete(id);
-    renderTable();
+  const TIER = { web: 0, app: 1, db: 2 };
+  function section(s) {
+    if (!s.data) return s.lost ? el("section", { class: "srv" }, el("div", { class: "srv-h" }, el("h2", {}, s.name), el("span", { class: "lost-t" }, `✕ ${t("box.lost_first")}`), button(t("box.reconnect"), () => load(s)))) : null;
+    if (s.data.state !== "ready") return el("section", { class: "srv" }, el("div", { class: "srv-h" }, el("h2", {}, s.name)), notice(s));
+    const all = s.data.containers, cs = all.filter((c) => shown(s, c)), names = new Set(cs.map((c) => c.stack).filter(Boolean));
+    for (const x of s.data.stacks) if (!membersOf(s, x.name).length && (!ui.q || x.name.includes(ui.q.toLowerCase())) && ui.st !== "run" && (!ui.srv || ui.srv === s.id)) names.add(x.name);   // 컨테이너가 없어진 묶음
+    if (!cs.length && !names.size && (ui.q || ui.st)) return null;
+    const h = s.data.host, run = all.filter((c) => c.state === "running").length, loose = cs.filter((c) => !c.stack);
+    const num = (label, value) => el("span", { class: "srv-m" }, `${label} `, el("b", { class: "n" }, value));
+    const head = el("div", { class: "srv-h" }, el("h2", {}, s.name),
+      ...(s.lost ? [el("span", { class: "lost-t" }, `✕ ${t("box.lost", { time: fmtTime(s.seen / 1000) })}`), button(t("box.reconnect"), () => load(s))]
+        : [num("CPU", pct(h.cpu)), num(t("monitor.mem"), h.mem == null ? "-" : `${fmt.bytes(h.mem)} / ${fmt.bytes(h.mem_total)}`), num(t("monitor.disk"), pct(h.disk)), el("span", { class: "muted" }, t("box.counts", { run, stop: all.length - run })),
+          ...h.warnings.map((w) => el("a", { class: "c-msg warn", href: w === "disk_low" ? "/cleanup" : "/servers" }, `! ${t(`problem.${w}`)}`))]));
+    if (!all.length && !names.size) return el("section", { class: "srv" }, head, el("div", { class: "card" }, el("h2", {}, t("box.empty")), el("p", {}, t("box.empty_body")), makeLink()));
+    return el("section", { class: `srv${s.lost ? " lost" : ""}` }, head, el("div", { class: "area" }, svg("svg", { class: "wires", "aria-hidden": "true" }),
+      [...names].sort().map((n) => group(s, n, cs.filter((c) => c.stack === n).sort((a, b) => TIER[a.tier] - TIER[b.tier] || a.name.localeCompare(b.name, undefined, { numeric: true })))),
+      loose.length ? el("div", { class: "cards loose" }, loose.map((c) => box(s, c))) : null), s.data.hidden ? el("p", { class: "muted" }, t("box.hidden", { n: s.data.hidden })) : null);
+  }
+  const makeLink = () => el("a", { class: "btn primary", id: "new", href: "/compose" }, `+ ${t("box.make")}`);
+
+  // 상자의 구성이 그대로면 바뀐 상자의 속만 바꾼다. 누르려던 상자가 사라지지 않게
+  let shape = "";
+  function draw(force = true) {
+    const now = JSON.stringify(servers.map((s) => [s.lost, s.data?.state, s.data?.hidden, s.data?.host?.warnings, [...s.busy.keys()], (s.data?.stacks || []).map((x) => [x.name, x.problem, x.backup]), (s.data?.containers || []).map((c) => [c.name, c.stack, c.tier, c.networks, UP.includes(c.state), shown(s, c)])]));
+    if (force || now !== shape) {
+      const f = document.activeElement?.dataset || {}, pick = f.key ? `[data-key="${CSS.escape(f.key)}"]` : f.fold ? `[data-fold="${CSS.escape(f.fold)}"]` : f.stack ? `[data-stack="${CSS.escape(f.stack)}"]` : null;
+      const out = servers.map(section).filter(Boolean);
+      area.replaceChildren(...(out.length ? out : [el("p", { class: servers.some((s) => s.data || s.lost) ? "card muted" : "muted" }, t(servers.some((s) => s.data || s.lost) ? "box.no_match" : "common.loading"))]));
+      if (pick) area.querySelector(pick)?.focus({ preventScroll: true });
+      shape = now;
+      wires();
+    } else {
+      for (const b of area.querySelectorAll(".box")) {
+        const [s, c] = find(b.dataset.key) || [];
+        if (!c || b.sign === sign(s, c)) continue;
+        b.sign = sign(s, c);
+        b.replaceChildren(...inner(s, c));
+        for (const k of ["ok", "bad", "warn", "stop", "off", "busy"]) b.classList.toggle(k, status(s, c)[0] === k);
+      }
+      for (const [i, sec] of [...area.querySelectorAll(".srv-h")].entries()) {   // 서버의 숫자
+        const s = servers.filter((x) => section_visible(x))[i], v = sec.querySelectorAll(".srv-m b");
+        if (!s?.data?.host || v.length !== 3) continue;
+        v[0].textContent = pct(s.data.host.cpu); v[1].textContent = s.data.host.mem == null ? "-" : `${fmt.bytes(s.data.host.mem)} / ${fmt.bytes(s.data.host.mem_total)}`; v[2].textContent = pct(s.data.host.disk);
+      }
+    }
+    const n = problems(), p = bar.querySelector('[data-st="prob"]');
+    if (p) p.textContent = t("box.st.prob", { n });
   }
 
-  const search = el("input", { type: "search", placeholder: t("containers.search"), "aria-label": t("containers.search") });
-  search.addEventListener("input", () => { filter.q = search.value; renderTable(); });
-  const states = el("select", { "aria-label": t("containers.d.state") }, ["", "running", "stopped", "unhealthy"].map((s) => el("option", { value: s }, t(`containers.filter.${s || "all"}`))));
-  states.addEventListener("change", () => { filter.state = states.value; renderTable(); });
-  box.replaceChildren(el("div", { class: "toolbar" }, button(t("containers.create"), create, "primary"), search, states), bulkBar, tableBox);
-  document.getElementById("refresh").addEventListener("click", () => load().catch(showError));
-  window.addEventListener("pagehide", closeDetail);
-  load().catch(showError);
+  // ------------------------------------------------------------ 연결선: 같은 네트워크라 연결할 수 있는 것
+  function wires() {
+    const sel = ui.sel?.kind === "box" ? `${ui.sel.srv}/${ui.sel.name}` : null, f = find(ui.hover || sel)?.[1];
+    for (const b of area.querySelectorAll(".box")) {
+      const c = find(b.dataset.key)?.[1];
+      b.classList.toggle("near", !!f && !!c && joined(f, c) && b.dataset.key.split("/")[0] === (ui.hover || sel).split("/")[0]);
+      b.classList.toggle("sel", b.dataset.key === sel);
+      b.setAttribute("aria-pressed", String(b.dataset.key === sel));
+    }
+    for (const l of area.querySelectorAll(".loose")) l.classList.toggle("beside", l.offsetTop === 0 && !!l.parentElement.querySelector(".grp"));
+    for (const a of area.querySelectorAll(".area")) {
+      const root = a.querySelector(".wires"), o = a.getBoundingClientRect(), boxes = [...a.querySelectorAll(".box")].map((e) => ({ c: find(e.dataset.key)?.[1], e })).filter((x) => x.c);
+      if (!ui.lines && !boxes.some((x) => x.c === f)) { root.replaceChildren(); continue; }
+      for (const x of boxes) { const r = x.e.getBoundingClientRect(); Object.assign(x, { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top, x: (r.left + r.right) / 2 - o.left }); }
+      const out = [];
+      boxes.forEach((p, i) => boxes.slice(i + 1).forEach((q) => {
+        const hot = !!f && (p.c === f || q.c === f);
+        if (!hot && !ui.lines || !joined(p.c, q.c)) return;
+        let [A, B] = p.l > q.l ? [q, p] : [p, q], d;
+        if (Math.abs(A.t - B.t) < 4 && B.l - A.r < 60) d = `M${A.r} ${A.t + 24}H${B.l}`;
+        else if (Math.abs(A.t - B.t) < 4) { const y = Math.max(A.b, B.b) + 7; d = `M${A.x} ${A.b}V${y - 5}q0 5 5 5H${B.x - 5}q5 0 5 -5V${B.b}`; }
+        else { if (A.t > B.t) [A, B] = [B, A]; const y = (A.b + B.t) / 2; d = `M${A.x} ${A.b}C${A.x} ${y + 8} ${B.x} ${y - 8} ${B.x} ${B.t}`; }
+        out.push([hot, d]);
+      }));
+      root.replaceChildren(...out.sort((x, y) => x[0] - y[0]).map(([hot, d]) => svg("path", { d, class: hot ? "hot" : "" })));
+    }
+  }
+
+  // ------------------------------------------------------------ 시작·중지·재시작
+  const DOING = { start: "box.doing.start", unpause: "box.doing.start", stop: "box.doing.stop", restart: "box.doing.restart", remove: "box.doing.remove" };
+  async function busy(s, names, op, fn) {
+    names.forEach((n) => s.busy.set(n, t(DOING[op])));
+    refresh();
+    try { return await fn(); } finally { names.forEach((n) => s.busy.delete(n)); await load(s); }
+  }
+  async function power(s, c, op) {
+    if (op === "stop" && c.restricted && !await confirmSimple(`${c.name}: ${t("containers.op.stop")}`, t("containers.effect.no_return"), t("containers.op.stop"), true)) return;
+    await busy(s, [c.name], op, () => send(u(`/api/containers/${c.id}/${op}`, s), "POST", {})).then(() => toast(t(`box.did.${op}`, { name: c.name })), (err) => toast(`${c.name}: ${t("common.failed")}`, "fail", err.message));
+  }
+  // DAC 로 만든 묶음은 실행기가 순서대로 하고 끝날 때까지 지켜본다
+  async function stackJob(s, name, op, body = {}) {
+    const j = await busy(s, membersOf(s, name).map((c) => c.name), op, async () => watchJob(el("div"), (await send(u(`/api/stacks/${op}`, s), "POST", { name, ...body })).data)).catch((err) => { toast(`${name}: ${t("common.failed")}`, "fail", err.message); return null; });
+    if (j?.state === "success") toast(t(`box.did.${op}`, { name }));
+    else if (j) await form({ title: `${name}: ${t("common.failed")}`, intro: el("div", {}, el("p", {}, t(`job.error.${j.code}`)), j.detail ? el("pre", { class: "job-log" }, j.detail) : null), fields: [], submit: t("common.close"), noCancel: true, wide: true });
+    return j?.state === "success";
+  }
+  async function powerAll(s, name, op) {
+    const cs = membersOf(s, name).filter((c) => op === "stop" ? UP.includes(c.state) : c.state !== "running" && !c.restricted);
+    if (op === "stop" && !await confirmSimple(t("box.stop_title", { name }), t("box.stop_body", { n: cs.length }), t("box.stop_all"), true)) return;
+    if (stackOf(s, name)) { await stackJob(s, name, op); return; }
+    const failed = [];
+    await busy(s, cs.map((c) => c.name), op, () => pool(cs, (c) => send(u(`/api/containers/${c.id}/${op}`, s), "POST", {}).catch((err) => failed.push(`${c.name}: ${err.message}`))));
+    if (failed.length) toast(`${name}: ${t("common.failed")}`, "fail", failed.join("\n")); else toast(t(`box.did.${op}`, { name }));
+  }
+  async function removeStack(s, x) {
+    const v = await confirmTyped({ title: t("services.remove_title", { name: x.name }), message: t("box.remove_stack", { n: membersOf(s, x.name).length }), expect: x.name,
+      extra: x.has_data ? [{ name: "with_data", label: t("services.remove_data"), type: "checkbox", help: t("services.remove_data_help") }] : [] });
+    if (v && await stackJob(s, x.name, "remove", { confirm: v.confirm, with_data: !!v.with_data || !x.has_data })) close();
+  }
+  async function removeBox(s, c) {
+    const v = await confirmTyped({ title: t("containers.op.remove"), message: t("containers.effect.remove"), expect: c.name });
+    if (!v) return;
+    close();
+    await busy(s, [c.name], "remove", () => send(u(`/api/containers/${c.id}/remove`, s), "POST", v)).then(() => toast(t("box.did.remove", { name: c.name })), (err) => toast(`${c.name}: ${t("common.failed")}`, "fail", err.message));
+  }
+
+  // ------------------------------------------------------------ 상세 패널
+  let logs = null, drawn = "", charted = 0, period = "hour";
+  const stopLogs = () => { logs?.close(); logs = null; };
+  function open(s, kind, name, tab = "sum") {
+    ui.sel = { srv: s.id, kind, name, tab };
+    history.replaceState(null, "", `#${kind === "stack" ? "stack:" : ""}${s.id}/${name}`);
+    drawn = "";
+    drawPanel();
+    wires();
+    panel.querySelector("h2")?.focus({ preventScroll: true });
+  }
+  function close() {
+    const was = ui.sel;
+    stopLogs();
+    ui.sel = null;
+    history.replaceState(null, "", location.pathname);
+    panel.hidden = true;
+    layout.classList.remove("open");
+    wires();
+    if (was) area.querySelector(`[data-${was.kind === "box" ? "key" : "stack"}="${CSS.escape(`${was.srv}/${was.name}`)}"]`)?.focus();
+  }
+  function head(title, st, note, actions) {
+    const h = el("h2", { tabindex: "-1" }, title), x = el("button", { type: "button", class: "x", "aria-label": t("common.close") }, "✕");
+    x.addEventListener("click", close);
+    return [el("div", { class: "p-h" }, el("div", {}, h, el("span", { class: "p-st" }, st ? [mark(st), " ", st[2], " · "] : null, note)), x), el("div", { class: "p-act" }, actions.filter(Boolean))];
+  }
+  const act = (label, fn, cls = "", off = false, why = "") => { const b = button(label, fn, cls); if (off) b.disabled = true; if (why) b.title = why; return b; };
+  // 브라우저에서 열 주소. 서버 안에서만 열린 것은 DAC 와 같은 방법(SSH 터널 등)으로만 닿는다
+  function webAddress(s, c) {
+    const p = c.tier !== "db" && c.ports.find((x) => x.proto === "tcp"), host = p && (p.scope === "local" ? "127.0.0.1" : s.data.host.lan_ip);
+    return host ? `${[443, 8443, 9443].includes(p.private) ? "https" : "http"}://${host}:${p.public}` : null;
+  }
+  const openLink = (href) => href ? el("a", { class: "btn", href, target: "_blank", rel: "noopener noreferrer" }, `${t("services.open")} ↗`) : null;
+
+  function drawPanel() {
+    const sel = ui.sel, s = sel && servers.find((x) => x.id === sel.srv);
+    if (!s?.data?.containers) return;
+    const c = sel.kind === "box" ? s.data.containers.find((x) => x.name === sel.name) : null, x = sel.kind === "stack" ? stackOf(s, sel.name) : null, ms = sel.kind === "stack" ? membersOf(s, sel.name) : [];
+    if (!c && !x && !ms.length) { toast(t("box.gone", { name: sel.name })); close(); return; }
+    const sig = JSON.stringify(c ? [status(s, c), c.id, c.state, c.ports, c.networks, c.limit, c.problem, sel.tab] : [x, ms.map((m) => [m.name, status(s, m)])]);
+    if (sig === drawn) { if (c && sel.tab === "sum") live(s, c); return; }
+    const keep = panel.contains(document.activeElement) ? document.activeElement.dataset.tab || (document.activeElement.tagName === "BUTTON" ? document.activeElement.textContent : null) : null;
+    const same = JSON.parse(drawn || "[]"), logsStay = c && sel.tab === "logs" && logs && same[1] === c.id && same[2] === c.state;
+    drawn = sig;
+    panel.hidden = false;
+    layout.classList.add("open");
+    if (c) drawBox(s, c, logsStay ? panel.querySelector(".p-body") : null); else drawStack(s, sel.name, x, ms);
+    if (keep) [...panel.querySelectorAll("button")].find((b) => b.dataset.tab === keep || b.textContent === keep)?.focus({ preventScroll: true });
+  }
+
+  function drawBox(s, c, body) {
+    const off = s.lost || s.busy.has(c.name), run = c.state === "running", up = UP.includes(c.state), x = c.stack && stackOf(s, c.stack), mine = x || c.managed;
+    const why = c.restricted ? t("containers.restricted") : "";
+    const where = [s.name, mine ? null : el("span", { title: t("box.outside_help") }, ` · ${t("box.outside")}`), c.stack ? [" · ", button(c.stack, () => open(s, "stack", c.stack), "link-btn")] : null];
+    const tab = (k) => { const b = el("button", { type: "button", role: "tab", "data-tab": k, "aria-selected": String(ui.sel.tab === k), tabindex: ui.sel.tab === k ? "0" : "-1" }, t(`box.tab.${k}`)); b.addEventListener("click", () => { if (ui.sel.tab !== k) { ui.sel.tab = k; drawPanel(); panel.querySelector(`[data-tab="${k}"]`).focus(); } }); return b; };
+    if (!body) { stopLogs(); body = el("div", { class: "p-body", role: "tabpanel" }); }
+    panel.replaceChildren(...head(c.name, status(s, c), where.flat(), [
+      c.state === "paused" ? act(`▶ ${t("containers.op.unpause")}`, () => power(s, c, "unpause"), "primary", off) : !up ? act(`▶ ${t("containers.op.start")}`, () => power(s, c, "start"), "primary", off || c.restricted, why) : null,
+      up ? act(`↻ ${t("containers.op.restart")}`, () => power(s, c, "restart"), "", off || c.restricted, why) : null,
+      up ? act(`■ ${t("containers.op.stop")}`, () => power(s, c, "stop"), "", off) : null,
+      run && !s.lost ? openLink(webAddress(s, c)) : null,
+      x ? null : act(t("common.delete"), () => removeBox(s, c), "danger", off || up || !mine, !mine ? t("box.no_delete") : up ? t("box.stop_first") : "")]),
+    el("div", { class: "tabs", role: "tablist" }, ["sum", "logs"].map(tab)), body);
+    if (ui.sel.tab === "sum") summary(s, c, body); else if (!body.childNodes.length) logTab(s, c, body);
+  }
+
+  const finding = (f) => el("li", { class: "finding" }, chip(t(`security.level.${f.level}`), { high: "danger", medium: "warn" }[f.level] || "muted-chip"), " ", el("b", {}, t(`security.${f.code}.title`)), f.detail.length ? el("span", { class: "muted" }, ` (${f.detail.join(", ")})`) : null, el("p", {}, t(`security.${f.code}.fix`)));
+  function summary(s, c, body) {
+    const kv = (k, v) => v == null || v === "" || Array.isArray(v) && !v.length ? [] : [el("dt", {}, k), el("dd", {}, v)];
+    const br = (list) => list.flatMap((v, i) => i ? [el("br"), v] : [v]), near = s.data.containers.filter((o) => joined(c, o)), p = c.problem;
+    const more = el("div", {}), nums = el("div", { class: "p-nums" });
+    body.replaceChildren(...[p ? el("div", { class: `prob ${p.level}` }, el("b", {}, t(`problem.${p.code}`, { code: c.exit })), el("p", {}, t(`problem.${p.code}.body`)), p.level === "bad" ? el("div", { class: "toolbar" }, button(t("box.see_logs"), () => { ui.sel.tab = "logs"; drawPanel(); }, "")) : null) : null,
+      c.state === "running" ? nums : null,
+      el("dl", { class: "kv" }, kv(t("containers.d.image"), el("code", {}, c.image)),
+        kv(t("containers.d.ports"), c.ports.length ? br(c.ports.map((o) => el("span", {}, `${o.public} → ${o.private}${o.proto === "udp" ? "/udp" : ""} `, el("small", { class: "muted" }, t(`box.scope_long.${o.scope}`))))) : t("box.no_ports")),
+        kv(t("box.volumes"), c.volumes.length ? br(c.volumes) : t("box.none")), kv(t("containers.d.networks"), c.networks.join(", ")), kv(t(UP.includes(c.state) ? "box.up_for" : "box.down_for"), ago(c.since))),
+      el("h3", {}, t("box.near")), el("div", { class: "near-l" }, near.length ? near.map((o) => { const b = button("", () => open(s, "box", o.name), ""); b.replaceChildren(mark(status(s, o)), ` ${o.name}`); return b; }) : el("span", { class: "muted" }, t("box.none"))),
+      near.length ? el("p", { class: "muted small" }, t("box.near_help")) : null, more].filter(Boolean));
+    charted = 0;
+    if (s.lost) return;
+    live(s, c);
+    getJSON(u(`/api/containers/${c.id}`, s)).then((r) => {
+      const d = r.data, main = d.findings.filter((f) => f.level !== "low"), low = d.findings.filter((f) => f.level === "low");
+      more.replaceChildren(...[main.length ? el("div", {}, el("h3", {}, t("box.risks")), el("ul", { class: "findings" }, main.map(finding))) : null,
+        el("details", {}, el("summary", {}, t("box.more")), el("dl", { class: "kv" }, kv(t("containers.d.restart"), t(`containers.restart.${d.restart}`)), kv(t("containers.d.memory"), d.memory ? fmt.bytes(d.memory) : t("containers.unlimited")), kv(t("containers.d.cpus"), d.cpus || t("containers.unlimited")),
+          kv(t("containers.d.mounts"), br(d.mounts.map((m) => `${m.source} → ${m.target}${m.writable ? "" : ` (${t("containers.readonly")})`}`))), kv(t("containers.d.env"), br(d.env)), kv(t("containers.d.exit_code"), d.exit_code), kv(t("containers.d.error"), d.error))),
+        low.length ? el("details", {}, el("summary", {}, t("security.low_n", { n: low.length })), el("ul", { class: "findings" }, low.map(finding))) : null].filter(Boolean));
+    }, () => {});
+  }
+  // 그래프는 30초마다 다시 읽는다. 보고 있는 값을 지우지 않게 마우스가 올라가 있으면 둔다
+  async function live(s, c) {
+    const nums = panel.querySelector(".p-nums");
+    if (!nums || Date.now() - charted < 30000 || nums.matches(":hover") || nums.contains(document.activeElement) && charted) return;
+    charted = Date.now();
+    try {
+      const d = (await getJSON(u(`/api/monitor/points?name=${encodeURIComponent(c.name)}&period=${period}`, s))).data;
+      const seg = el("div", { class: "seg", role: "group", "aria-label": t("monitor.period") }, ["hour", "day", "week", "quarter"].map((p) => {
+        const b = el("button", { type: "button", class: `seg-item${p === period ? " on" : ""}`, "aria-pressed": String(p === period) }, t(`monitor.period.${p}`));
+        b.addEventListener("click", () => { period = p; charted = 0; b.blur(); nums.replaceChildren(); live(s, c); });
+        return b;
+      }));
+      nums.replaceChildren(seg, chart(d, "CPU", 1, "pct", panel.clientWidth - 70), chart(d, t("monitor.mem"), 2, "bytes", panel.clientWidth - 70));
+    } catch (err) { nums.replaceChildren(el("p", { class: "muted" }, err.message)); }
+  }
+
+  function logTab(s, c, body) {
+    const pre = el("pre", { class: "logs", tabindex: "0", "aria-label": t("containers.logs") }), note = el("span", { class: "muted small", "aria-live": "polite" });
+    const q = el("input", { type: "search", placeholder: t("box.log_find"), "aria-label": t("box.log_find") }), follow = el("input", { type: "checkbox" });
+    follow.checked = true;
+    body.replaceChildren(el("div", { class: "bar" }, q, el("label", { class: "chk" }, follow, t("containers.logs_follow")), note), pre);
+    if (s.lost) { note.textContent = t("containers.logs_failed"); return; }
+    let lines = [], waiting = [];
+    const hit = (l) => l.line.toLowerCase().includes(q.value.toLowerCase());
+    const row = (l) => el("span", { class: l.stream === "stderr" ? "log-err" : "" }, l.line + "\n");
+    q.addEventListener("input", () => { pre.replaceChildren(...lines.filter(hit).map(row)); pre.scrollTop = pre.scrollHeight; });
+    const flush = () => {   // 로그가 쏟아져도 한 화면에 한 번만 그린다
+      const add = waiting; waiting = [];
+      lines = lines.concat(add).slice(-2000);
+      pre.append(...add.filter(hit).map(row));
+      while (pre.childNodes.length > 2000) pre.firstChild.remove();
+      if (follow.checked) pre.scrollTop = pre.scrollHeight;
+    };
+    const es = logs = new EventSource(u(`/api/containers/${c.id}/logs?tail=300`, s));
+    es.onopen = () => { lines = []; waiting = []; pre.replaceChildren(); note.textContent = t("containers.logs_live"); };
+    es.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      if (ev.event === "line") { if (waiting.push(ev) === 1) requestAnimationFrame(flush); }
+      else if (["end", "closed", "error"].includes(ev.event)) { es.close(); note.textContent = ev.error || t("containers.logs_end"); }
+    };
+    es.onerror = () => { note.textContent = t(es.readyState === EventSource.CLOSED ? "containers.logs_failed" : "containers.logs_retry"); };
+  }
+
+  function drawStack(s, name, x, ms) {
+    stopLogs();
+    const off = s.lost || ms.some((c) => s.busy.has(c.name)), up = ms.some((c) => UP.includes(c.state)), code = x?.problem, fix = { missing: "start", address_changed: "restart" }[code];
+    const prob = (k) => el("div", { class: `prob ${k === "failed" ? "bad" : "warn"}` }, el("b", {}, t(`problem.${k}`)), el("p", {}, t(`problem.${k}.body`)), k === code && fix ? act(t(`containers.op.${fix}`), () => stackJob(s, name, fix), "primary", off) : k.startsWith("backup_") ? el("a", { class: "btn", href: "/backups" }, t("module.backups.name")) : null);
+    panel.replaceChildren(...head(name, null, `${s.name} · ${t("box.n_containers", { n: ms.length })}${x ? "" : ` · ${t("box.outside")}`}`, [
+      ms.length && !up && !code ? act(`▶ ${t("box.start_all")}`, () => powerAll(s, name, "start"), "primary", off) : null,
+      up && x ? act(`↻ ${t("containers.op.restart")}`, () => stackJob(s, name, "restart"), "", off) : null,
+      up ? act(`■ ${t("box.stop_all")}`, () => powerAll(s, name, "stop"), "", off) : null,
+      up && x?.web && x.address ? openLink(x.address) : null,
+      x?.custom && x.state !== "creating" ? el("a", { class: "btn", href: `/compose?edit=${encodeURIComponent(name)}` }, t("services.edit")) : null,
+      x && x.state !== "creating" ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null]),
+    el("div", { class: "p-body" }, code ? prob(code) : null, x?.backup ? prob(x.backup) : null,
+      el("h3", {}, t("nav.containers")), el("div", { class: "near-l" }, ms.map((c) => { const b = button("", () => open(s, "box", c.name), ""), st = status(s, c); b.replaceChildren(mark(st), ` ${c.name}`, st[0] === "ok" ? "" : el("small", { class: "muted" }, ` ${st[2]}`)); return b; })),
+      x ? el("dl", { class: "kv spaced-top" }, x.address ? [el("dt", {}, t("box.address")), el("dd", {}, x.address, " ", el("small", { class: "muted" }, t(`box.scope_long.${x.exposure}`)))] : null) : null,
+      x?.login && x.state !== "failed" ? el("div", {}, el("h3", {}, t("services.login")), secretBox(name)) : null,
+      x ? el("p", {}, el("a", { href: "/backups" }, t("box.to_backup"))) : null));
+  }
+
+  // ------------------------------------------------------------ 도커가 준비되지 않았을 때: 이유와 할 일
+  function notice(s) {
+    const key = s.data.state, kind = { docker_missing: "install", docker_stopped: "start" }[key], out = el("div", {});
+    if (s.job) return s.job;
+    const watch = async (job) => {
+      s.job = out;
+      try { const j = await watchJob(out, job); if (j.state !== "success") out.append(button(t("services.retry"), () => { s.job = null; draw(); return load(s); }, "primary")); else { await new Promise((r) => setTimeout(r, 1200)); s.job = null; } } catch (err) { s.job = null; showError(err); }
+      load(s);
+    };
+    const engine = kind ? getJSON(u("/api/engine", s)).then((r) => { if (r.data.job) watch(r.data.job); return r.data; }) : null;
+    engine?.catch(() => {});
+    out.append(el("section", { class: "card" }, el("h2", {}, t(`services.${key}.title`)), el("p", {}, t(`services.${key}.body`)), s.data.error ? el("pre", {}, s.data.error) : null, el("div", { class: "toolbar" },
+      kind ? button(t(`services.${key}.button`), async (b) => {
+        b.disabled = true;
+        try {
+          const e = await engine;
+          let body = {};
+          if (kind === "install") {
+            if (!e.supported) { out.replaceChildren(el("section", { class: "card" }, el("h2", {}, t("services.unsupported.title")), el("p", {}, t("services.unsupported.body")))); return; }
+            if (e.conflicts.length && !await confirmSimple(t("engine.conflicts_title"), t("engine.conflicts_body", { names: e.conflicts.join(", ") }), t("engine.conflicts_ok"), true)) return;
+            body = { version: null, remove_conflicts: e.conflicts };
+          }
+          await watch((await send(u(`/api/engine/${kind}`, s), "POST", body)).data);
+        } finally { b.disabled = false; }
+      }, "primary") : null, button(t("services.retry"), () => load(s), kind ? "" : "primary"))));
+    return out;
+  }
+
+  // ------------------------------------------------------------ 읽기
+  const section_visible = (s) => s.data?.state === "ready" ? !((ui.q || ui.st) && !s.data.containers.some((c) => shown(s, c))) : !!s.data || s.lost;
+  function refresh(force = false) { draw(force); drawPanel(); }
+  async function load(s) {
+    if (s.loading) return s.loading;
+    s.loading = (async () => {
+      const was = s.data?.state;
+      try {
+        const d = (await getJSON(u("/api/overview", s))).data;
+        if (d.state === "broker_down" && s.data?.containers) s.lost = true;   // 마지막으로 본 것을 흐리게 남긴다
+        else { s.data = d; s.seen = Date.now(); s.lost = false; }
+      } catch (err) { s.lost = true; }
+      s.loading = null;
+      refresh(was !== s.data?.state);
+    })();
+    return s.loading;
+  }
+  const loadAll = () => Promise.all(servers.map(load));
+
+  function drawBar() {
+    const q = el("input", { type: "search", placeholder: t("box.find"), "aria-label": t("box.find") });
+    q.addEventListener("input", () => { ui.q = q.value.trim(); draw(); });
+    const srv = el("select", { "aria-label": t("nav.servers") }, el("option", { value: "" }, t("box.all_servers")), servers.map((s) => el("option", { value: s.id }, s.name)));
+    srv.addEventListener("change", () => { ui.srv = srv.value; draw(); });
+    const seg = el("div", { class: "seg", role: "group", "aria-label": t("containers.d.state") }, ["", "run", "stop", "prob"].map((k) => {
+      const b = el("button", { type: "button", class: `seg-item${k ? "" : " on"}`, "data-st": k, "aria-pressed": String(!k) }, t(`box.st.${k || "all"}`, { n: 0 }));
+      b.addEventListener("click", () => { ui.st = k; for (const o of seg.children) { o.classList.toggle("on", o === b); o.setAttribute("aria-pressed", String(o === b)); } draw(); });
+      return b;
+    }));
+    const lines = el("input", { type: "checkbox" });
+    lines.addEventListener("change", () => { ui.lines = lines.checked; wires(); });
+    bar.replaceChildren(q, ...(servers.length > 1 ? [srv] : []), seg, el("label", { class: "chk lines-t", title: t("box.near_help") }, lines, t("box.lines")), makeLink());
+  }
+
+  // ------------------------------------------------------------ 누르기와 키보드
+  area.addEventListener("click", (e) => {
+    const key = e.target.closest(".box")?.dataset.key, hit = key && find(key);
+    if (!hit) return;
+    if (ui.sel?.kind === "box" && key === `${ui.sel.srv}/${ui.sel.name}`) close(); else open(hit[0], "box", hit[1].name, ui.sel?.kind === "box" ? ui.sel.tab : "sum");
+  });
+  const hover = (e) => { const k = e.target.closest?.(".box")?.dataset.key || null; if (k !== ui.hover) { ui.hover = k; wires(); } };
+  area.addEventListener("pointerover", hover);
+  area.addEventListener("pointerleave", () => { ui.hover = null; wires(); });
+  area.addEventListener("keydown", (e) => {   // 화살표로 상자 사이를 옮긴다
+    const cur = e.target.closest?.(".box"), v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!cur || !v) return;
+    e.preventDefault();
+    const r = cur.getBoundingClientRect();
+    let best = null, least = Infinity;
+    for (const b of area.querySelectorAll(".box")) {
+      const o = b.getBoundingClientRect(), dx = o.left - r.left, dy = o.top - r.top, along = dx * v[0] + dy * v[1], score = along + 3 * (Math.abs(dx * v[1]) + Math.abs(dy * v[0]));
+      if (b !== cur && along > 5 && score < least) { best = b; least = score; }
+    }
+    best?.focus();
+  });
+  panel.addEventListener("keydown", (e) => {
+    const tabs = [...panel.querySelectorAll("[role=tab]")], i = tabs.indexOf(e.target);
+    if (i >= 0 && /Arrow(Left|Right)/.test(e.key)) tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length].click();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden && !document.querySelector("dialog[open]")) close(); });
+  new ResizeObserver(wires).observe(area);
+  window.addEventListener("pagehide", stopLogs);
+  setInterval(() => { if (!document.hidden) loadAll(); }, EVERY);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) loadAll(); });
+
+  (async () => {
+    servers.push(...(await getJSON("/api/servers")).data.servers.map((s) => ({ ...s, busy: new Map() })));
+    drawBar();
+    const want = decodeURIComponent(location.hash.slice(1)).match(/^(stack:)?([^/]+)\/(.+)$/);
+    await loadAll();
+    const s = want && servers.find((x) => x.id === want[2]);
+    if (s && (want[1] ? stackOf(s, want[3]) || membersOf(s, want[3]).length : find(`${want[2]}/${want[3]}`))) open(s, want[1] ? "stack" : "box", want[3]);
+  })().catch(showError);
 })();

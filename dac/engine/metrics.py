@@ -290,7 +290,7 @@ def _self_memory():
 
 # ---------------- 조회 (중개 서비스의 작업) ----------------
 @contextlib.contextmanager
-def _reading(ctx, write=False):
+def reading(ctx, write=False):
     path = ctx.settings.get("metrics_db")
     if not path or not os.path.exists(path):
         raise ActionError("metrics_unavailable")
@@ -316,7 +316,7 @@ def query(ctx, p):
     table, span, size = PERIODS[period]
     now = int(time.time())
     avg = ",".join(f"AVG({c})" for c in COLS)
-    with _reading(ctx) as db:
+    with reading(ctx) as db:
         rows = db.execute(f"SELECT ts/{size}*{size} AS b, {avg} FROM {table} WHERE name=? AND ts>=? GROUP BY b ORDER BY b", (name, now - span)).fetchall()
         total = db.execute("SELECT COUNT(*) FROM raw WHERE name=?", (HOST,)).fetchone()[0]
     return {"data": {"from": now - span, "to": now, "step": size, "columns": ["ts", *COLS], "points": rows, "collected": total}, "commands": []}
@@ -325,7 +325,7 @@ def query(ctx, p):
 def now(ctx, p):
     """지금 값 (서버, 실행 중인 컨테이너), 알림, 최근 이벤트"""
     only(p, [])
-    with _reading(ctx) as db:
+    with reading(ctx) as db:
         last = db.execute("SELECT MAX(ts) FROM raw WHERE name=?", (HOST,)).fetchone()[0]
         cur = db.execute("SELECT name, cpu, mem, rx, tx, disk FROM raw WHERE ts=? ORDER BY name", (last,)).fetchall() if last else []
         events = db.execute("SELECT ns, name, action, code FROM events ORDER BY ns DESC LIMIT 50").fetchall()
@@ -339,7 +339,7 @@ def now(ctx, p):
 
 def count(ctx, p):
     only(p, [])
-    with _reading(ctx) as db:
+    with reading(ctx) as db:
         return {"data": {"alerts": db.execute("SELECT COUNT(*) FROM alerts WHERE ended IS NULL AND acked=0").fetchone()[0]}, "commands": []}
 
 
@@ -347,7 +347,7 @@ def ack(ctx, p):
     """알림을 확인했음으로 표시한다. 원인이 풀렸다가 다시 생기면 새 알림이 나온다."""
     only(p, ["id"])
     i = integer(p, "id", 1, 2 ** 53, None)
-    with _reading(ctx, write=True) as db, db:
+    with reading(ctx, write=True) as db, db:
         row = db.execute("SELECT code, name FROM alerts WHERE id=?", (i,)).fetchone()
         if not row:
             raise ActionError("alert_not_found")

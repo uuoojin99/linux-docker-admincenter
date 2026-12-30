@@ -422,13 +422,11 @@ def address(meta):
     return f"{scheme}://{meta['ip']}:{meta['port']}" if scheme else f"{meta['ip']}:{meta['port']}"
 
 
-def stack_list(ctx, p):
-    """DAC 로 만든 서비스. state: running | starting | unhealthy | partial | stopped | creating | failed"""
-    only(p, [])
+def stacks(ctx, containers):
+    """DAC 로 만든 묶음마다 (화면에 줄 것, meta, 컨테이너들). state: running | starting | unhealthy | partial | stopped | creating | failed"""
     groups = {}
-    for c in ctx.docker.containers():
+    for c in containers:
         groups.setdefault(_project_of(c), []).append(c)
-    rows = []
     for m in all_meta(ctx.host):
         if m["status"] == "removed":
             continue
@@ -437,9 +435,13 @@ def stack_list(ctx, p):
         text_ = " ".join(c.get("Status") or "" for c in up)
         state = m["status"] if m["status"] != "ready" else "stopped" if not up else "partial" if len(up) < _count(ctx.host, m["name"]) \
             else "unhealthy" if "(unhealthy)" in text_ else "starting" if "(health: starting)" in text_ else "running"
-        rows.append({**{k: m[k] for k in ("name", "template", "exposure", "created", "port")}, "custom": m["template"] == CUSTOM, "state": state, "address": address(m),
-                     "web": m["template"] in LEGACY_SCHEME, "login": login_of(ctx.host, m), "has_data": bool((load_cfg(ctx.host, m["name"]) or {}).get("volumes"))})
-    return {"data": rows, "commands": ["docker compose ls"]}
+        yield {**{k: m[k] for k in ("name", "template", "exposure", "created", "port")}, "custom": m["template"] == CUSTOM, "state": state, "address": address(m),
+               "web": m["template"] in LEGACY_SCHEME, "login": login_of(ctx.host, m), "has_data": bool((load_cfg(ctx.host, m["name"]) or {}).get("volumes"))}, m, cs
+
+
+def stack_list(ctx, p):
+    only(p, [])
+    return {"data": [row for row, _m, _cs in stacks(ctx, ctx.docker.containers())], "commands": ["docker compose ls"]}
 
 
 def _count(host, name):

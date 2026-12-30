@@ -1,7 +1,7 @@
-"""왼쪽 메뉴에 나오는 화면 목록. 만든 화면만 넣는다.
+"""화면 목록. 메뉴는 네 개이고, 한 메뉴에 화면이 여럿이면 탭으로 보인다.
 
 새 화면: dac/modules/<id>/__init__.py 에 Blueprint `bp` 를 만들고 (화면 함수 이름은 page), 여기에 한 줄과
-i18n 의 module.<id>.name, module.<id>.desc 를 추가한다.
+i18n 의 module.<id>.name, module.<id>.desc 를 추가한다. 메뉴는 늘리지 않는다 (CLAUDE.md 화면 규칙 1).
 """
 from __future__ import annotations
 
@@ -11,26 +11,32 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Module:
     id: str
-    icon: str
     path: str
-    group: str   # 메뉴 아이콘 색 묶음 (style.css .nav-ic.g-*)
+    menu: str
+    tab: bool = True
 
 
+MENUS = ("containers", "resources", "servers", "audit")   # 문구는 nav.<이름>
 MODULES: tuple[Module, ...] = (
-    Module("services", "server", "/", "home"),
-    Module("backups", "save", "/backups", "file"),
-    Module("problems", "check-shield", "/problems", "tool"),
-    Module("monitor", "cpu", "/monitor", "home"),
-    Module("topology", "network", "/topology", "acct"),
-    Module("security", "shield", "/security", "tool"),
-    Module("dashboard", "gauge", "/dashboard", "home"),
-    Module("containers", "package", "/containers", "sys"),
-    Module("images", "archive", "/images", "file"),
-    Module("networks", "network", "/networks", "acct"),
-    Module("volumes", "hard-drive", "/volumes", "file"),
-    Module("compose", "file-text", "/compose", "sys"),
-    Module("cleanup", "trash", "/cleanup", "tool"),
-    Module("engine", "settings", "/engine", "sys"),
-    Module("audit", "list", "/audit", "tool"),
+    Module("containers", "/", "containers"),
+    Module("compose", "/compose", "containers", tab=False),
+    Module("images", "/images", "resources"),
+    Module("volumes", "/volumes", "resources"),
+    Module("networks", "/networks", "resources"),
+    Module("backups", "/backups", "resources"),
+    Module("cleanup", "/cleanup", "resources"),
+    Module("monitor", "/servers", "servers"),
+    Module("engine", "/engine", "servers"),
+    Module("audit", "/audit", "audit"),
 )
 BY_ID = {m.id: m for m in MODULES}
+
+
+def nav(active: str | None) -> dict:
+    """base.html 이 그릴 메뉴와 탭"""
+    now = BY_ID[active].menu if active in BY_ID else None
+    first = {}
+    for m in MODULES:
+        first.setdefault(m.menu, m.path)
+    tabs = [m for m in MODULES if m.menu == now and m.tab]
+    return {"menus": [(k, first[k], k == now) for k in MENUS], "tabs": tabs if len(tabs) > 1 else []}

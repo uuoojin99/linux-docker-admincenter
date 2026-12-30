@@ -1,14 +1,27 @@
-"""컨테이너. 값은 중개 서비스가 검사한다. 일괄 작업은 화면이 항목마다 따로 요청한다."""
+"""첫 화면: 컨테이너 상자와 상세, 묶음의 시작·중지·삭제. 값은 중개 서비스가 검사한다."""
 from flask import Blueprint, render_template, request
 
 from dac.core import ops, sse
 
+from . import service
+
 bp = Blueprint("containers", __name__)
 
 
-@bp.get("/containers")
+@bp.get("/")
 def page():
     return render_template("modules/containers.html", active_module="containers")
+
+
+@bp.get("/api/servers")
+def api_servers():
+    return ops.done(servers=service.servers())
+
+
+@bp.get("/api/overview")
+def api_overview():
+    """서버 하나의 첫 화면. 한 서버가 느려도 나머지가 늦어지지 않게 화면이 서버마다 따로 부른다."""
+    return ops.done(**service.overview())
 
 
 @bp.get("/api/containers")
@@ -27,7 +40,9 @@ def api_create():
 
 @bp.get("/api/containers/<cid>")
 def api_inspect(cid: str):
-    return ops.done(ops.query("docker_container.inspect", {"container": cid}))
+    """상세 패널: 설정과 고칠 것"""
+    data = ops.query("docker_container.inspect", {"container": cid})["data"]
+    return ops.done(**data, findings=ops.query("docker_security.container", {"container": cid})["data"]["findings"])
 
 
 @bp.post("/api/containers/<cid>/<any(start,stop,restart,pause,unpause,kill,rename,update,remove):op>")
@@ -39,3 +54,17 @@ def api_run(cid: str, op: str):
 def api_logs(cid: str):
     tail = request.args.get("tail", "200")
     return sse.stream("docker_container.logs", {"container": cid, "tail": int(tail) if tail.isdigit() else -1})
+
+
+@bp.post("/api/stacks/<any(start,stop,restart,remove):op>")
+def api_stack(op: str):
+    body = ops.json_body()
+    action = f"docker_stack.{op}"
+    res = ops.perform(action, body, target=str(body.get("name"))[:64])
+    return ops.done(job=res["data"]["job"], kind=action)
+
+
+@bp.post("/api/stacks/<name>/secret")
+def api_secret(name: str):
+    """사용자가 '비밀번호 보기'를 눌렀을 때만. 누가 봤는지 기록하고 값은 기록하지 않는다."""
+    return ops.done(ops.perform("docker_stack.secret", {"name": name}, target=name))

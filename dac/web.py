@@ -17,7 +17,7 @@ from werkzeug.exceptions import HTTPException
 from dac.core import admins, auth, i18n, ops, sessions
 from dac.core.config import VERSION, secret_key
 from dac.core.target import BrokerError
-from dac.modules.registry import BY_ID, MODULES
+from dac.modules.registry import MODULES, nav
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
@@ -48,7 +48,7 @@ def create_app(config: dict | None = None) -> Flask:
         lang = i18n.get_lang()
         return {"t": i18n.t, "lang": lang, "other_lang": "en" if lang == "ko" else "ko",
                 "catalog": i18n.CATALOGS[lang], "csrf_token": auth.csrf_token, "current_user": auth.current_user(),
-                "modules": MODULES, "module_by_id": BY_ID, "version": VERSION}
+                "nav": nav, "version": VERSION}
 
     @app.after_request
     def security_headers(resp):

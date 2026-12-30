@@ -9,7 +9,7 @@ import unittest
 import _path  # noqa: F401
 from dac.core import i18n
 from dac.engine.engine_jobs import Progress
-from dac.engine import stack_backup as sb, stack_care, stack_jobs as sj
+from dac.engine import stack_backup as sb, stack_jobs as sj
 from test_stacks import Base, ComposeHost
 
 PORTS = 'services:\n  web:\n    image: "x:1"\n'
@@ -290,38 +290,29 @@ class Compose(Base2):
 
 class Care(Base2):
     def problems(self):
-        return [(x["name"], x["code"], x["fix"]) for x in self.call("docker_stack.diagnose")["data"]["problems"] if x["name"]]
+        d = self.call("docker_container.overview")["data"]
+        return [c["problem"]["code"] for c in d["containers"] if c["problem"]] + [s["problem"] for s in d["stacks"] if s["problem"]]
 
     def test_causes(self):
         self.ready(exposure="lan")
         c = next(iter(self.fake.containers.values()))
         self.assertEqual(self.problems(), [])
         self.job("docker_stack.stop", name="my-db")
-        self.assertEqual(self.problems(), [("my-db", "stopped", "start")])
-        c["State"]["ExitCode"] = 1
-        self.assertEqual(self.problems(), [("my-db", "crashed", "start")])
-        c["State"]["OOMKilled"] = True
-        self.assertEqual(self.problems(), [("my-db", "oom", "restart")])
+        self.assertEqual(self.problems(), [])   # 직접 멈춘 것은 문제가 아니다
+        c["State"]["ExitCode"], c["_status"] = 1, "Exited (1) 1 second ago"
+        self.assertEqual(self.problems(), ["crashed"])
         self.assertEqual(self.job("docker_stack.start", name="my-db")["state"], "success")
-        c["State"].update(OOMKilled=False, ExitCode=0)
         c["_status"] = "Up (unhealthy)"
-        self.assertEqual(self.problems(), [("my-db", "unhealthy", "restart")])
+        self.assertEqual(self.problems(), ["unhealthy"])
         c["_status"] = "Up"
         sj._save_meta(self.host, sj.load_meta(self.host, "my-db"), ip="192.168.0.99")
-        self.assertEqual(self.problems(), [("my-db", "address_changed", "restart")])
+        self.assertEqual(self.problems(), ["address_changed"])
         self.assertEqual(self.job("docker_stack.restart", name="my-db")["state"], "success")
         self.assertEqual((self.problems(), sj.load_meta(self.host, "my-db")["ip"]), ([], "192.168.0.10"))
 
-    def test_log(self):
-        self.ready()
-        d = self.call("docker_stack.log", name="my-db")["data"]
-        self.assertEqual((d[0]["container"], "err line 1" in d[0]["lines"]), ("my-db-web-1", True))
-        self.assertEqual(self.call("docker_stack.log", name="nope")["code"], "stack_not_found")
-
     def test_texts(self):
         for lang in i18n.LANGS:
-            keys = [f"problems.{c}.{k}" for c in stack_care.PROBLEMS for k in ("title", "body")]
-            keys += [f"backup.reason.{r}" for r in ("manual", "before_update", "before_restore", "scheduled")]
+            keys = [f"backup.reason.{r}" for r in ("manual", "before_update", "before_restore", "scheduled")]
             self.assertEqual([k for k in keys if k not in i18n.CATALOGS[lang]], [])
 
 

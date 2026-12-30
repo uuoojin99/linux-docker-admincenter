@@ -5,7 +5,7 @@
   const box = document.getElementById("compose");
   const EXAMPLE = "services:\n  web:\n    image: nginxinc/nginx-unprivileged:1.30-alpine\n    ports:\n      - \"8088:8080\"\n    mem_limit: 128m\n    restart: unless-stopped\n";
   async function start() {
-    const s = (await getJSON("/api/services")).data;
+    const s = (await getJSON("/api/overview")).data;
     if (s.state !== "ready") { location.href = "/"; return; }
     const lan = (await getJSON("/api/compose/options")).data.lan_ip;
     const edit = takeParam("edit");

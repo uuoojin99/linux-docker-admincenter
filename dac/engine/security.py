@@ -3,13 +3,12 @@
 DAC 로 만들 수 없는 설정도 명령행이나 다른 프로그램으로 만든 컨테이너에는 있을 수 있다.
 환경변수는 이름만 보고 값은 응답에 넣지 않는다.
 """
+import ipaddress
 import re
 
 from . import policy
-from .container_actions import PROJECT
-from .dockerapi import DockerError
+from .container_actions import _get
 from .params import only
-from .topology import DB_PORTS, _scope
 
 # 코드 → 심각도. 화면 문구는 security.<코드>.title / .fix
 HIGH, MID, LOW = "high", "medium", "low"
@@ -20,11 +19,18 @@ CHECKS = {
     "run_as_root": LOW, "no_memory_limit": LOW, "no_new_privileges": LOW, "image_latest": LOW, "no_healthcheck": LOW,
 }
 ENGINE_CHECKS = {"api_open": HIGH, "no_seccomp": HIGH, "no_apparmor": MID, "insecure_registry": MID, "docker_group": MID}
-COST = {HIGH: 20, MID: 8, LOW: 1}
-LOW_MAX = 10   # 권장 사항만으로는 10점까지만 깎는다
+DB_PORTS = {5432, 3306, 6379, 27017, 1433, 1521, 9200, 11211}
 SECRET_ENV_RE = re.compile(r"PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_?KEY|CREDENTIAL", re.I)
 ROOT_USERS = {"", "0", "root"}
-MAX = 200
+
+
+def scope(ip):
+    """누가 접속할 수 있는가. 모르는 값이면 가장 넓게 본다."""
+    try:
+        a = ipaddress.ip_address(ip or "0.0.0.0")
+    except ValueError:
+        return "internet"
+    return "local" if a.is_loopback else "lan" if a.is_private and not a.is_unspecified else "internet"
 
 
 def check(c):
@@ -47,7 +53,7 @@ def check(c):
             add("bind_writable", m.get("Source"))
     for port, binds in (hc.get("PortBindings") or {}).items():
         num = str(port).split("/")[0]
-        if num.isdigit() and int(num) in DB_PORTS and any(_scope((b or {}).get("HostIp")) == "internet" for b in binds or []):
+        if num.isdigit() and int(num) in DB_PORTS and any(scope((b or {}).get("HostIp")) == "internet" for b in binds or []):
             add("db_open", num)
     for e in cfg.get("Env") or []:
         k, _, v = str(e).partition("=")
@@ -89,41 +95,27 @@ def check_engine(info, group=""):
     return out
 
 
-def score(levels):
-    """100점에서 위험 20점, 주의 8점, 권장 1점(모두 합쳐 10점까지)씩 뺀다."""
-    lost = sum(COST[x] for x in levels if x != LOW) + min(LOW_MAX, sum(COST[LOW] for x in levels if x == LOW))
-    return max(0, 100 - lost)
-
-
 def _rows(found, levels):
     order = (HIGH, MID, LOW)
     return sorted(({"code": k, "level": levels[k], "detail": v} for k, v in found.items()), key=lambda r: (order.index(r["level"]), r["code"]))
 
 
-def scan(ctx, p):
+def container(ctx, p):
+    """컨테이너 하나의 고칠 것"""
+    only(p, ["container"])
+    c, name = _get(ctx, p)
+    return {"data": {"name": name, "findings": _rows(check(c), CHECKS)}, "commands": [f"docker inspect {name}"]}
+
+
+def engine(ctx, p):
+    """도커 자체의 고칠 것"""
     only(p, [])
-    listed = ctx.docker.containers()
-    rows = []
-    for c in listed[:MAX]:
-        try:
-            full = ctx.docker.inspect(c["Id"])
-        except DockerError as e:
-            if e.status == 404:   # 보는 사이에 지워짐
-                continue
-            raise
-        labels = (full.get("Config") or {}).get("Labels") or {}
-        rows.append({"id": full["Id"][:12], "name": (full.get("Name") or "?").lstrip("/"), "stack": labels.get(PROJECT),
-                     "running": bool((full.get("State") or {}).get("Running")), "findings": _rows(check(full), CHECKS)})
     try:
         with open(ctx.host.path("/etc/group"), encoding="utf-8", errors="replace") as f:
             group = f.read()
     except OSError:
         group = ""
-    engine = _rows(check_engine(ctx.docker.info(), group), ENGINE_CHECKS)
-    levels = [f["level"] for r in rows for f in r["findings"]] + [f["level"] for f in engine]
-    rows.sort(key=lambda r: (-sum(COST[f["level"]] for f in r["findings"]), r["name"]))
-    return {"data": {"score": score(levels), "counts": {x: levels.count(x) for x in (HIGH, MID, LOW)}, "containers": rows, "engine": engine,
-                     "hidden": max(0, len(listed) - MAX)}, "commands": ["docker inspect $(docker ps -aq)", "docker info"]}
+    return {"data": {"findings": _rows(check_engine(ctx.docker.info(), group), ENGINE_CHECKS)}, "commands": ["docker info"]}
 
 
-ACTIONS = {"docker_security.scan": ("call", scan, (), True)}
+ACTIONS = {"docker_security.container": ("call", container, ("container",), True), "docker_security.engine": ("call", engine, (), True)}
