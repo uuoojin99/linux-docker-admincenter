@@ -139,7 +139,7 @@ th { white-space: nowrap; }
   border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .25rem; }
 .warn-text { color: var(--danger); }
-#toasts { position: fixed; right: 1rem; bottom: 1rem; z-index: 100; display: flex; flex-direction: column;
+#toasts { position: fixed; left: 1rem; bottom: 1rem; z-index: 100; display: flex; flex-direction: column;
           gap: .5rem; width: min(440px, 92vw); }
 .toast { position: relative; background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--primary);
          border-radius: 8px; padding: .6rem 2rem .6rem .8rem; box-shadow: 0 4px 16px rgba(0,0,0,.15); }
@@ -355,7 +355,7 @@ h2[tabindex]:focus { outline: none; }
 
 /* ==== 상세 패널 ==== */
 #panel { position: sticky; top: 56px; width: 440px; height: calc(100vh - 56px); overflow: auto; flex: none; background: var(--card); border-left: 1px solid var(--border); padding: 16px 18px; display: flex; flex-direction: column; scrollbar-width: thin; }
-#panel[hidden] { display: none; }
+#panel[hidden] { display: none; } .wide #panel { width: min(900px, 68vw); }
 .p-h { display: flex; justify-content: space-between; gap: 12px; } .p-h h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; } .p-st { color: var(--muted); }
 .x { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; min-width: 28px; min-height: 28px; flex: none; } .x:hover { color: var(--fg); }
 .p-act { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; } .p-act .danger { margin-left: auto; }
@@ -369,10 +369,32 @@ h2[tabindex]:focus { outline: none; }
 .near-l { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .p-body > .logs { flex: 1 1 300px; min-height: 240px; margin: 0; overflow: auto; font-size: 12.5px; overflow-wrap: anywhere; scrollbar-width: thin; }
 
-@media (max-width: 1100px) { .open #panel { position: fixed; right: 0; bottom: 0; z-index: 45; box-shadow: -8px 0 24px rgba(0,0,0,.18); } }
+/* 편집기: 왼쪽 설정, 오른쪽 YAML */
+.ed-box { flex: 1 0 auto; display: flex; flex-direction: column; } .ed-wrap { flex: 1; display: flex; flex-direction: column; }
+.ed { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr); gap: 18px; flex: 1; align-items: start; } .working .ed { opacity: .5; pointer-events: none; }
+.ed-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; } .ed-form.off { opacity: .4; }
+.f { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; flex: 1; } .f legend { font-weight: 600; padding: 0; margin-bottom: 4px; } .f > .btn { align-self: flex-start; } .f p { margin: 0; }
+.row { display: flex; gap: 6px; align-items: center; } .row :is(input, select) { min-width: 0; flex: 1; } .row.two { align-items: flex-start; } .row.image input:first-child { flex: 2; } .row.port input { flex: 0 1 70px; } .row output { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; } .row .btn { margin: 0; white-space: nowrap; }
+.ed-form :is(input:not([type=range]), select), .ed-head select { padding: .3rem .45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; } .ed-form fieldset > select { width: 100%; }
+.tip { width: 18px; height: 18px; margin-left: 6px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: none; color: var(--muted); font-size: 11px; cursor: help; }
+.ed-yaml { position: sticky; top: 0; min-width: 0; } .ed-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 30px; }
+.code { position: relative; max-height: calc(100vh - 330px); min-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); scrollbar-width: thin; }
+.code :is(pre, textarea) { font: 13px/20px ui-monospace, "Noto Sans Mono", monospace; white-space: pre; margin: 0; padding: 12px 12px 12px 40px; tab-size: 2; letter-spacing: 0; }
+.code pre { min-width: 100%; width: max-content; background: none; border: 0; border-radius: 0; padding-left: 0; padding-right: 0; max-height: none; overflow: visible; }
+.code textarea { position: absolute; inset: 0; width: 100%; min-width: 100%; border: 0; resize: none; background: transparent; color: transparent; caret-color: var(--fg); overflow: hidden; }
+.code textarea:focus-visible { outline: none; } .code:focus-within { outline: 2px solid var(--accent); }
+.ln { display: block; height: 20px; padding: 0 12px 0 40px; position: relative; } .ln::before { content: attr(data-n); position: absolute; left: 0; width: 28px; text-align: right; color: var(--muted); font-size: 11px; }
+.ln i { font-style: normal; } .ln .k { color: var(--accent); } .ln .c { color: var(--muted); } .ln.dim { opacity: .5; }
+.ln.chg { background: rgba(251,179,21,.2); box-shadow: inset 3px 0 var(--warning); } .ln.bad { background: rgba(220,60,61,.18); box-shadow: inset 3px 0 var(--critical); }
+.ed-foot { position: sticky; bottom: -16px; margin: 14px -18px -16px; padding: 12px 18px; background: var(--card); border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; z-index: 3; }
+.ed-sum { flex: 1 1 260px; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; } .ed-sum.no b { color: var(--danger); } .ed-sum.live b { color: var(--primary); }
+.ed-btns { display: flex; gap: 8px; } .yaml-ro { flex: 1; overflow: auto; font-size: 12.5px; }
+@media (max-width: 760px) { #toasts { top: 8px; bottom: auto; } }
+@media (max-width: 1100px) { .wide #panel { width: min(900px, 94vw); } .open #panel { position: fixed; right: 0; bottom: 0; z-index: 45; box-shadow: -8px 0 24px rgba(0,0,0,.18); } }
 @media (max-width: 768px) {
   .topbar { flex-wrap: wrap; padding: 8px 12px 0; } .mainnav { order: 5; width: 100%; margin: 0; } .mainnav a { flex: 1; justify-content: center; padding: 8px 0; }
   main { padding: 12px; } .bar input[type=search] { width: 100%; font-size: 16px; } .lines-t { display: none; } #new { margin-left: 0; flex: 1; text-align: center; }
   .wires { display: none; } .grp, .cards, .box { width: 100%; } .cards { gap: 10px; } .area { gap: 10px; } .loose.beside { padding-top: 0; } .box { min-height: 0; }
+  .ed { grid-template-columns: minmax(0, 1fr); } .ed-yaml { position: static; } .code { max-height: 340px; } .ed-form :is(input, select) { font-size: 16px; }
   .open #panel { inset: 0; width: 100%; height: 100%; border: 0; }
 }
