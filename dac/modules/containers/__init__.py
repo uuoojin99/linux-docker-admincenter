@@ -45,6 +45,12 @@ def api_inspect(cid: str):
     return ops.done(**data, findings=ops.query("docker_security.container", {"container": cid})["data"]["findings"])
 
 
+@bp.get("/api/containers/<cid>/yaml")
+def api_yaml(cid: str):
+    """DAC 밖에서 만든 컨테이너의 설정 (보기 전용)"""
+    return ops.done(ops.query("docker_container.yaml", {"container": cid}))
+
+
 @bp.post("/api/containers/<cid>/<any(start,stop,restart,pause,unpause,kill,rename,update,remove):op>")
 def api_run(cid: str, op: str):
     return ops.done(ops.perform(f"docker_container.{op}", {**ops.json_body(), "container": cid}, target=cid))

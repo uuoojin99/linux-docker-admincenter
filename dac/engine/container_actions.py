@@ -5,7 +5,7 @@
 """
 import re
 
-from . import policy
+from . import compose_text, policy
 from .dockerapi import DockerError
 from .params import CONTAINER_RE, RESTART, STACK_RE, ActionError, choice, integer, is_image, number, only, text
 
@@ -83,6 +83,17 @@ def container_inspect(ctx, p):
         "restricted": sorted({v["code"] for v in policy.check_container(c)}),
     }
     return {"data": data, "commands": [f"docker inspect {name}"]}
+
+
+def container_yaml(ctx, p):
+    """실제 설정을 Compose 글로 (보기 전용). 비밀로 보이는 값은 가린다."""
+    only(p, ["container"])
+    c, name = _get(ctx, p)
+    try:
+        image = ctx.docker.image(c["Image"])
+    except DockerError:
+        image = None
+    return {"data": {"text": compose_text.from_inspect(c, image)}, "commands": [f"docker inspect {name}"]}
 
 
 def container_logs(ctx, p):
@@ -268,6 +279,7 @@ def _check_volumes(ctx, names):
 ACTIONS = {
     "docker_container.list": ("call", container_list, (), True),
     "docker_container.inspect": ("call", container_inspect, ("container",), True),
+    "docker_container.yaml": ("call", container_yaml, ("container",), True),
     "docker_container.logs": ("stream", container_logs, ("container", "tail"), False),
     **{f"docker_container.{op}": ("call", _power(op), ("container",), False)
        for op in ("start", "stop", "restart", "pause", "unpause", "kill")},

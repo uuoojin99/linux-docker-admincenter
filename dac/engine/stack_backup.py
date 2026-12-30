@@ -191,9 +191,7 @@ def _put_back(host, p, name, info):
     with open(os.path.join(src, "compose.json"), encoding="utf-8") as f:
         cfg = json.load(f)
     sj._save_meta(host, meta, status="creating")
-    if meta["exposure"] == "lan" and meta["ip"] != sj._bind_ip(host, "lan"):
-        meta["ip"] = sj._bind_ip(host, "lan")
-        cfg = sj.render(host, meta)
+    cfg = sj.readdress(host, meta, cfg)
     sj.save(host, name, cfg, meta["exposure"])   # 백업한 뒤에 정책이 엄격해졌을 수 있으므로 다시 검사한다
     sj._compose(host, p, name, ["pull", "--ignore-buildable", "--policy", "missing"], "pull_failed")
     if any("build" in x for x in cfg["services"].values()):

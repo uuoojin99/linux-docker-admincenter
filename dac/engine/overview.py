@@ -120,7 +120,7 @@ def _stacks(ctx, rows, lan):
         if meta["status"] == "ready":
             if len(cs) < sj._count(ctx.host, meta["name"]):
                 code = "missing"
-            elif s["state"] != "stopped" and meta["exposure"] == "lan" and lan != meta["ip"]:
+            elif s["state"] != "stopped" and sj.moved(meta, sj.load_cfg(ctx.host, meta["name"]), lan):
                 code = "address_changed" if lan else "no_lan"
         out.append({**s, "problem": code, "backup": late.get(s["name"])})
     return out

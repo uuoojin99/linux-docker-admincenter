@@ -229,7 +229,7 @@ class Backup(Base2):
 
 class Compose(Base2):
     def make(self, **kw):
-        return self.job("docker_stack.compose", **{"name": "mine", "text": PORTS + "# s3cr3t", "exposure": "local", "create": True, **kw})
+        return self.job("docker_stack.compose", **{"name": "mine", "text": PORTS + "# s3cr3t", "exposure": "local", "create": True, "secrets": {}, "version": None, "backup": False, **kw})
 
     def test_denied(self):
         self.host.extra = {"privileged": True}
@@ -241,10 +241,9 @@ class Compose(Base2):
         self.assertEqual(self.make()["detail"], "web: port_scope")
         self.host.extra = {"env_file": [{"path": "/var/lib/dac/admins.json", "required": True}]}
         self.assertEqual(self.make()["detail"], "web: file_outside")
-        self.assertEqual(self.call("docker_stack.compose", name="a", text="x" * 70000, exposure="local", create=True)["code"], "invalid_param")
+        self.assertEqual(self.call("docker_stack.compose", name="a", text="x" * 70000, exposure="local", create=True, secrets={}, version=None, backup=False)["code"], "invalid_param")
         self.host.extra = {}
         self.ready()
-        self.assertEqual(self.make(name="my-db", create=False)["code"], "invalid_param")   # 템플릿으로 만든 것은 고치지 않는다
         self.assertEqual(self.make(name="my-db")["code"], "stack_exists")
 
     def test_label_file(self):
@@ -281,10 +280,11 @@ class Compose(Base2):
                     return 1, "unhealthy"
             return real(cmd, *a, **k)
         self.host.run = run
-        self.assertEqual(self.make(create=False, text=PORTS)["code"], "update_undone")   # 켜지지 않으면 설정과 데이터를 되돌린다
+        self.host.extra = {"tty": True}
+        self.assertEqual(self.make(create=False, text=PORTS, backup=True)["code"], "update_undone")   # 켜지지 않으면 설정과 데이터를 되돌린다
         self.assertEqual((self.call("docker_stack.source", name="mine")["data"]["text"], open(self.host.data_dir + "/a").read(), self.state()), (PORTS + "# s3cr3t", "1", ["running"]))
         self.host.run = real
-        self.assertEqual(self.make(create=False, text=PORTS)["state"], "success")
+        self.assertEqual(self.make(create=False, text=PORTS, backup=True)["state"], "success")
         self.assertEqual({b["reason"] for b in self.list()}, {"before_update"})
 
 

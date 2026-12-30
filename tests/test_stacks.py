@@ -16,6 +16,7 @@ from dac.engine.jobs import JobError, Store
 from fakecontainers import StatefulDocker
 from fakehost import FakeHost
 
+sj.SETTLE = 0
 ROUTE = ("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
          "ens33\t00000000\t0100A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\ndocker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
          "ens33\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n")
@@ -100,7 +101,7 @@ class Base(unittest.TestCase):
         return self.job("docker_stack.start", name=kw.get("name", "my-db"))
 
     def make(self, **kw):
-        return self.job("docker_stack.compose", **{"name": "mine", "text": "services: {web: {image: 'x:1'}}", "exposure": "local", "create": True, **kw})
+        return self.job("docker_stack.compose", **{"name": "mine", "text": "services: {web: {image: 'x:1'}}", "exposure": "local", "create": True, "secrets": {}, "version": None, "backup": False, **kw})
 
     def composed(self):
         """compose 에 넘긴 하위 명령들"""
@@ -113,9 +114,9 @@ class Base(unittest.TestCase):
 
 class Deny(Base):
     def test_bad_values(self):
-        good = {"name": "a", "text": "x", "exposure": "local", "create": True}
+        good = {"name": "a", "text": "x", "exposure": "local", "create": True, "secrets": {}, "version": None, "backup": False}
         bad = [{**good, k: v} for k, vs in {"name": ("", "A", "../x", "a/b", "a\n", None, "x" * 41, "-p"), "text": ("", None, 5, "a\0", "x" * (sj.MAX_COMPOSE + 1)),
-                                            "exposure": ("all", None, ["lan"]), "create": (None, 1, "yes")}.items() for v in vs]
+                                            "exposure": ("all", None, ["lan"]), "create": (None, 1, "yes"), "secrets": (None, [], {"a": "b"}, {"a": {"K": 1}}, {"a": {"K": "x\0"}}, {"a": {"K": "x" * 70000}}), "version": ("", "../x", 1), "backup": (None, 1)}.items() for v in vs]
         for p in [*bad, {**good, "config": {}}, {k: v for k, v in good.items() if k != "exposure"}]:
             with self.subTest(p=str(p)[:80]):
                 self.assertEqual(self.call("docker_stack.compose", **p)["code"], "invalid_param")

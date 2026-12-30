@@ -9,7 +9,7 @@
     if (s.state !== "ready") { location.href = "/"; return; }
     const lan = (await getJSON("/api/compose/options")).data.lan_ip;
     const edit = takeParam("edit");
-    const old = edit ? (await send(`/api/stacks/${encodeURIComponent(edit.value)}/source`, "POST", {})).data : null;
+    const old = edit ? (await getJSON(`/api/stacks/${encodeURIComponent(edit.value)}/source`)).data : null;
     const name = el("input", { type: "text", id: "c-name", maxlength: "40", autocomplete: "off", spellcheck: "false" });
     name.value = old ? old.name : "";
     name.disabled = !!old;
@@ -23,7 +23,7 @@
       if (!/^[a-z0-9][a-z0-9_-]*$/.test(name.value.trim())) { out.append(el("p", { class: "error", role: "alert" }, t("create.name_bad"))); return; }
       b.disabled = true;
       try {
-        const j = await watchJob(out, (await send("/api/compose", "POST", { name: name.value.trim(), text: text.value, exposure: who.value, create: !old })).data);
+        const j = await watchJob(out, (await send("/api/compose", "POST", { name: name.value.trim(), text: text.value, exposure: who.value, create: !old, secrets: {}, version: null, backup: false })).data);
         if (j.state === "success") out.append(el("div", { class: "toolbar spaced-top" }, el("a", { class: "btn primary", href: "/" }, t("create.home"))));
         else if (j.code === "policy_denied") {
           const items = (j.detail || "").split(", ").map((x) => x.split(": "));

@@ -25,7 +25,19 @@ def api_save():
     return ops.done(job=res["data"]["job"], kind="docker_stack.compose")
 
 
-@bp.post("/api/stacks/<name>/source")
+@bp.get("/api/stacks/<name>/source")
 def api_source(name: str):
-    """비밀값이 들어 있을 수 있어 누가 봤는지 기록한다."""
-    return ops.done(ops.perform("docker_stack.source", {"name": name}, target=name))
+    """편집기가 여는 글. 비밀값은 *** 로 가려져 온다."""
+    return ops.done(ops.query("docker_stack.source", {"name": name}))
+
+
+@bp.get("/api/stacks/<name>/versions/<vid>")
+def api_version(name: str, vid: str):
+    return ops.done(ops.query("docker_stack.version", {"name": name, "id": vid}))
+
+
+@bp.post("/api/stacks/<name>/reveal")
+def api_reveal(name: str):
+    """'값 보기'를 눌렀을 때만. 누가 봤는지 기록하고 값은 기록하지 않는다."""
+    body = {**ops.json_body(), "name": name}
+    return ops.done(ops.perform("docker_stack.reveal", body, target=name, audit_params={k: str(body.get(k))[:128] for k in ("service", "key")}))

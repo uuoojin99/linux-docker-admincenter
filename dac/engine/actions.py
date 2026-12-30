@@ -121,7 +121,7 @@ REGISTRY = {
     "docker_broker.ping": Action("call", ping, (), True),
     "docker_engine.status": Action("call", engine_status, (), True),
     "docker_engine.check": Action("call", engine_check, (), True),
-    **{k: Action("call", _submit(k), tuple(s for s in spec if s not in ("confirm", "text")), False) for k, spec in jobkinds.SPEC.items()},
+    **{k: Action("call", _submit(k), tuple(s for s in spec if s not in ("confirm", "text", "secrets")), False) for k, spec in jobkinds.SPEC.items()},
     "docker_job.get": Action("call", job_get, ("id",), True),
     "docker_job.list": Action("call", job_list, (), True),
     **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS, **network_actions.ACTIONS, **stack_jobs.ACTIONS, **stack_backup.ACTIONS, **metrics.ACTIONS, **overview.ACTIONS, **security.ACTIONS, **schedule.ACTIONS}.items()},

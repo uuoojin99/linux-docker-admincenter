@@ -841,5 +841,12 @@
  "problem.host_userns.body": "It shares the server's user space. Recreate it without this setting.",
  "problem.host_cgroup": "Can see the server's resource controls",
  "problem.host_cgroup.body": "It shares the server's cgroup space. Recreate it without this setting.",
- "box.mem": "Mem"
+ "box.mem": "Mem",
+ "job.step.live": "Applying to the running container…",
+ "job.error.secret_missing": "*** stands for a hidden value, but there is no earlier value to put here. Enter a new value.",
+ "job.error.secret_place": "A secret written this way cannot be hidden safely. Write each environment variable on its own line as “NAME: value”.",
+ "job.error.version_not_found": "That earlier version was not found. It may already be deleted.",
+ "broker.version_not_found": "That earlier version was not found. It may already be deleted.",
+ "broker.secret_not_found": "There is no saved value.",
+ "job.error.dollar_sign": "Text after $ is read as a variable and would be lost. Write $$ to mean a plain $."
 }
