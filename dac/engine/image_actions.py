@@ -52,6 +52,19 @@ def image_inspect(ctx, p):
             "commands": [f"docker image inspect {ref}", f"docker history {ref}"]}
 
 
+def image_hints(ctx, p):
+    """만들기의 기본값: 이미지가 여는 포트와 데이터를 두는 폴더. 이 서버에 없는 이미지면 found 가 False"""
+    only(p, ["image"])
+    try:
+        cfg = ctx.docker.image(_ref(p)).get("Config") or {}
+    except DockerError as e:
+        if e.status != 404:
+            raise
+        return {"data": {"found": False, "ports": [], "volumes": []}, "commands": []}
+    ports = [k.split("/") for k in cfg.get("ExposedPorts") or {}]
+    return {"data": {"found": True, "ports": sorted(int(a) for a, proto in ports if proto == "tcp" and a.isdigit()), "volumes": sorted(cfg.get("Volumes") or {})}, "commands": []}
+
+
 def image_check_update(ctx, p):
     """저장소의 같은 태그가 지금 것과 다른가. 내려받지는 않는다."""
     only(p, ["image"])
@@ -106,6 +119,7 @@ def image_remove(ctx, p):
 ACTIONS = {
     "docker_image.list": ("call", image_list, (), True),
     "docker_image.inspect": ("call", image_inspect, ("image",), True),
+    "docker_image.hints": ("call", image_hints, ("image",), True),
     "docker_image.check_update": ("call", image_check_update, ("image",), True),
     "docker_image.tag": ("call", image_tag, ("image", "tag"), False),
     "docker_image.remove": ("call", image_remove, ("image",), False),

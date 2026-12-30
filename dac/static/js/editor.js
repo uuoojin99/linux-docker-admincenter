@@ -174,16 +174,18 @@ window.DAC.Yaml = (() => {
 })();
 
 // data: /api/stacks/<이름>/source 의 응답. opt: {svc, reveal(service, key), version(id), reload(), apply(body, 다시 만들 서비스들, 진행을 보여 줄 자리)}
+// 새로 만들 때는 opt.create 에 {names: 쓸 수 없는 이름, kept: 데이터가 남은 이름, secrets: {서비스: {이름: 값}}}
 window.DAC.editor = (data, opt) => {
   const { t, el, button, fmt, fmtTime, showError, Yaml: Y } = window.DAC;
   const MASK = "***", LIVE = ["mem_limit", "cpus", "restart"], STEPS = [32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 8192];
   const isSecret = (k, v) => !(/_FILE$/i.test(k) && v.startsWith("/")) && (/PASS|SECRET|TOKEN|KEY|CREDENTIAL|PRIVATE/i.test(k) || /:\/\/[^/\s:@]*:[^@\s]+@/.test(v));
-  const ed = { text: data.text, svc: opt.svc, fresh: {}, seen: {}, version: null, backup: true, err: null, model: null, working: false };
+  const ed = { text: data.text, svc: opt.svc, fresh: opt.create?.secrets || {}, seen: {}, version: null, backup: true, err: null, model: null, working: false };
   const form = el("div", { class: "ed-form" }), pre = el("pre", { "aria-hidden": "true" }), ta = el("textarea", { spellcheck: "false", autocapitalize: "off", autocomplete: "off", wrap: "off", "aria-label": t("ed.yaml") });
   const code = el("div", { class: "code" }, pre, ta), errs = el("p", { class: "error small", role: "alert" }), sum = el("div", { class: "ed-sum", "aria-live": "polite" }), job = el("div", {});
-  const undo = button(t("ed.undo"), () => reset(), ""), go = button(t("ed.apply"), apply, "primary");
+  const undo = button(t("ed.undo"), () => reset(), ""), go = button(t(opt.create ? "ed.make" : "ed.apply"), apply, "primary");
+  const name = el("input", { type: "text", id: "ed-name", maxlength: 40, autocomplete: "off", spellcheck: "false" }), top = opt.create ? el("div", { class: "f ed-name" }, el("label", { for: "ed-name" }, t("ed.name")), name) : null;
   const olds = el("select", { "aria-label": t("ed.versions") });
-  const node = el("div", { class: "ed-wrap" }, el("div", { class: "ed" }, form, el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), olds), code, errs)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
+  const node = el("div", { class: "ed-wrap" }, top, el("div", { class: "ed" }, form, el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), olds), code, errs)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
   const fresh = () => (ed.fresh[ed.svc] ||= {}), seen = () => (ed.seen[ed.svc] ||= {}), dirty = () => ed.text !== data.text || !!ed.version || Object.values(ed.fresh).some((o) => Object.keys(o).length);
 
   function parse() {
@@ -196,14 +198,14 @@ window.DAC.editor = (data, opt) => {
   }
   function paint(show = false) {
     if (ta.value !== ed.text) ta.value = ed.text;
-    const mark = Y.changed(data.text, ed.text), bad = new Set(ed.err ? [ed.err.line] : Y.denied(ed.text).map((d) => d.line)), s = !ed.err && ed.list.length > 1 ? Y.scan(ed.text).svcs : null, other = s ? Object.entries(s).filter(([n]) => n !== ed.svc).map(([, v]) => v) : [];
+    const mark = opt.create ? new Set() : Y.changed(data.text, ed.text), bad = new Set(ed.err ? (ed.text.trim() ? [ed.err.line] : []) : Y.denied(ed.text).map((d) => d.line)), s = !ed.err && ed.list.length > 1 ? Y.scan(ed.text).svcs : null, other = s ? Object.entries(s).filter(([n]) => n !== ed.svc).map(([, v]) => v) : [];
     pre.replaceChildren(...ed.text.split("\n").map((l, i) => {
       const m = l.match(/^(\s*(?:- )?)([\w.-]+)(:)(?=\s|$)(.*)$/), note = (x) => { const c = x.match(/^(|.*?\s)(#.*)$/); return c ? [c[1], el("i", { class: "c" }, c[2])] : [x]; };
-      const cls = bad.has(i) ? " bad" : mark.has(i) || m && ed.fresh[ed.svc]?.[m[2]] !== undefined && !other.some((o) => i >= o.start && i < o.end) ? " chg" : other.some((o) => i >= o.start && i < o.end) ? " dim" : "";
+      const cls = bad.has(i) ? " bad" : mark.has(i) || !opt.create && m && ed.fresh[ed.svc]?.[m[2]] !== undefined && !other.some((o) => i >= o.start && i < o.end) ? " chg" : other.some((o) => i >= o.start && i < o.end) ? " dim" : "";
       return el("span", { class: `ln${cls}`, "data-n": i + 1 }, ...(m ? [m[1], el("i", { class: "k" }, m[2]), m[3], ...note(m[4])] : note(l || " ")));
     }));
-    ta.style.height = `${pre.childNodes.length * 20 + 24}px`;
-    errs.textContent = ed.err ? t("ed.err_line", { n: ed.err.line + 1, why: t(`ed.err.${ed.err.code}`) }) : "";
+    ta.style.height = `${Math.max(3, pre.childNodes.length) * 20 + 24}px`;
+    errs.textContent = ed.err && ed.text.trim() ? t("ed.err_line", { n: ed.err.line + 1, why: t(`ed.err.${ed.err.code}`) }) : "";
     const c = show && [...pre.querySelectorAll(".chg")].pop();
     if (c && (c.offsetTop < code.scrollTop || c.offsetTop > code.scrollTop + code.clientHeight - 30)) code.scrollTop = c.offsetTop - 60;
   }
@@ -232,8 +234,27 @@ window.DAC.editor = (data, opt) => {
     out.gone = gone.length > 0;
     return out;
   }
+  function footNew(no, clash) {
+    const bad = !/^[a-z0-9][a-z0-9_-]*$/.test(data.name) ? t("ed.name_bad") : opt.create.names.includes(data.name) ? t("ed.name_used", { name: data.name }) : null, lines = [];
+    let head = `✓ ${t("ed.can_make", { n: ed.list?.length || 0 })}`, cls = "live";
+    if (!ed.text.trim()) [cls, head] = ["", t("ed.paste")];
+    else if (no.length) { [cls, head] = ["no", `✕ ${t("ed.denied")}`]; lines.push(...no.map((d) => t("ed.err_line", { n: d.line + 1, why: t(`policy.${d.code}`) }))); }
+    else if (clash) [cls, head] = ["no", `✕ ${t("ed.clash", { port: clash.host })}`];
+    else if (bad) [cls, head] = ["no", `✕ ${bad}`];
+    else if (ed.err) [cls, head] = ["re", t("ed.unknown_new")];
+    if (cls === "live") {
+      const open = Y.exposure(ed.text, "local");
+      lines.push(open === "internet" ? `⚠ ${t("ed.internet")}` : t(`ed.open.${open}`));
+      if (opt.create.kept.includes(data.name)) lines.push(t("ed.name_kept", { name: data.name }));
+    }
+    sum.className = `ed-sum ${cls}`;
+    sum.replaceChildren(el("b", {}, head), ...lines.map((x) => el("span", {}, x)));
+    ed.useBackup = () => false;
+    undo.hidden = true; go.disabled = !["live", "re"].includes(cls) || ed.working;
+  }
   function foot() {
-    const ch = changes(), dirt = dirty(), no = ed.err ? [] : Y.denied(ed.text), clash = ed.err ? null : ed.list.flatMap((n) => Y.read(ed.text, n).ports || []).find((p) => p.host && data.ports.includes(+p.host));
+    const ch = opt.create ? {} : changes(), dirt = dirty(), no = ed.err ? [] : Y.denied(ed.text), clash = ed.err ? null : ed.list.flatMap((n) => Y.read(ed.text, n).ports || []).find((p) => p.host && data.ports.includes(+p.host));
+    if (opt.create) { footNew(no, clash); return; }
     let cls = "", head = "", ok = dirt;
     const lines = ch.notes.slice(0, 8);
     if (no.length) { cls = "no"; ok = false; head = `✕ ${t("ed.denied")}`; lines.splice(0, 9, ...no.map((d) => t("ed.err_line", { n: d.line + 1, why: t(`policy.${d.code}`) }))); }
@@ -293,10 +314,10 @@ window.DAC.editor = (data, opt) => {
       const value = input(!secret ? e.v : f[e.k] ?? shown ?? (e.v === MASK ? "" : e.v), t("ed.env_value", { name: e.k }), (_, box) => {
         const v = box.value;
         if (secret && e.v === MASK) { if (v && v !== shown) f[e.k] = v; else delete f[e.k]; paint(); foot(); } else { e.v = v; setRow("environment", i, envText(e.k, v)); }
-      }, secret && shown === undefined ? { type: "password", autocomplete: "new-password", ...(e.v === MASK && f[e.k] === undefined ? { placeholder: t("ed.kept") } : {}) } : {});
+      }, secret && shown === undefined ? { type: "password", autocomplete: "new-password", ...(e.v === MASK && f[e.k] === undefined && !opt.create ? { placeholder: t("ed.kept") } : {}) } : {});
       for (const x of [name, value]) x.addEventListener("change", () => { if (e.k && e.v !== MASK && e.v && isSecret(e.k, e.v)) setTimeout(() => hide(e, i)); });
       const eye = !secret ? button(t("ed.hide"), () => hide(e, i)) : shown !== undefined ? button(t("ed.cover"), () => { delete seen()[e.k]; draw(); })
-        : e.v === MASK && !ed.version && f[e.k] === undefined ? button(t("ed.show"), async () => { seen()[e.k] = await opt.reveal(ed.svc, e.k); draw(); }) : f[e.k] !== undefined ? button(t("ed.show"), () => { seen()[e.k] = f[e.k]; draw(); }) : null;
+        : e.v === MASK && !ed.version && !opt.create && f[e.k] === undefined ? button(t("ed.show"), async () => { seen()[e.k] = await opt.reveal(ed.svc, e.k); draw(); }) : f[e.k] !== undefined ? button(t("ed.show"), () => { seen()[e.k] = f[e.k]; draw(); }) : null;
       return el("div", { class: "row env" }, name, value, eye, drop(t("ed.drop", { name: e.k }), () => { delete f[e.k]; delRow("environment", i); }));
     }), button(`+ ${t("ed.env")}`, () => { let n = 1; while (m.env.some((x) => x.k === `NAME_${n}`)) n++; addRow("environment", (list) => envText(`NAME_${n}`, "")(list), false); draw("env"); }));
   }
@@ -311,7 +332,7 @@ window.DAC.editor = (data, opt) => {
   }
   function draw(focus = "") {
     form.inert = !!ed.err; form.classList.toggle("off", !!ed.err);
-    if (ed.err) { if (!form.childNodes.length) form.append(el("p", { class: "muted" }, t("ed.no_form"))); return; }
+    if (ed.err) { if (!form.childNodes.length || !ed.text.trim()) form.replaceChildren(el("p", { class: "muted" }, t(ed.text.trim() ? "ed.no_form" : "ed.paste_form"))); return; }
     const m = ed.model, mb = m.memory ? Y.mem(m.memory) : 0, size = (n) => n ? fmt.bytes(n * 2 ** 20) : t("containers.unlimited"), image = () => put((x) => Y.setOne(x, ed.svc, "image", `${m.image}${m.tag ? `:${m.tag}` : ""}`));
     const out = el("output", {}, mb === null ? m.memory : size(mb)), range = el("input", { type: "range", min: 0, max: STEPS.length, step: 1, "aria-label": t("containers.d.memory") }), near = STEPS.findIndex((x) => x >= mb);
     range.value = mb ? (near < 0 ? STEPS.length : near + 1) : 0;
@@ -354,22 +375,33 @@ window.DAC.editor = (data, opt) => {
   });
 
   async function apply() {
-    const ch = changes(), body = { name: data.name, text: ed.text, exposure: data.auto, create: false, secrets: {}, version: ed.version, backup: ed.useBackup() };
+    const ch = opt.create ? {} : changes(), body = { name: data.name, text: ed.text, exposure: data.auto, create: !!opt.create, secrets: {}, version: ed.version, backup: ed.useBackup() };
     try { body.exposure = Y.exposure(ed.text, data.auto); } catch { body.exposure = data.exposure; }
     for (const [s, o] of Object.entries(ed.fresh)) if (Object.keys(o).length) body.secrets[s] = o;
     ed.working = true; node.classList.add("working"); foot();
     try {
       job.scrollIntoView({ block: "nearest" });
-      const j = await opt.apply(body, ch.redo === null || ch.gone || body.backup ? null : ch.redo, job);
+      const j = await opt.apply(body, opt.create || ch.redo === null || ch.gone || body.backup ? null : ch.redo, job);
       if (j?.state !== "success") {
         const why = (j?.detail || "").split(", ").map((x) => x.split(": "));
         if (j?.code === "policy_denied") job.querySelector("pre")?.replaceWith(el("ul", {}, why.map(([s, c]) => el("li", {}, s === "-" ? "" : `${s}: `, t(`policy.${c}`)))));
         job.scrollIntoView({ block: "nearest" });
         return;
       }
+      if (opt.create) return;
       Object.assign(data, await opt.reload());
       reset(); drawVersions();
     } finally { ed.working = false; node.classList.remove("working"); foot(); }
+  }
+  if (opt.create) {
+    name.value = data.name;
+    ta.placeholder = "services:\n  web:\n    image: …";
+    name.addEventListener("input", () => {   // 하나짜리는 컨테이너 이름도 함께 바꾼다
+      const was = data.name;
+      data.name = name.value.trim();
+      if (data.name && !ed.err && ed.list.length === 1 && new RegExp(`^ +container_name: ${was}$`, "m").test(ed.text)) ed.text = Y.setOne(ed.text, ed.svc, "container_name", data.name);
+      parse(); paint(); foot();
+    });
   }
   drawVersions(); parse(); paint(); draw(); foot();
   return { node, dirty, get working() { return ed.working; }, pick(svc) { if (svc && svc !== ed.svc && !ed.err && ed.list.includes(svc)) { ed.svc = svc; parse(); paint(); draw(); foot(); } } };

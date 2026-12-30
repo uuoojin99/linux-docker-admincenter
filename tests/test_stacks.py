@@ -166,7 +166,9 @@ class Deny(Base):
     def test_no_lan_address(self):
         with open(self.host.path("/proc/net/fib_trie"), "w") as f:
             f.write("")
-        self.assertRefused("no_lan", exposure="lan")
+        self.old(exposure="lan")
+        self.assertEqual(self.job("docker_stack.start", name="my-db")["code"], "no_lan")
+        self.assertEqual(self.composed(), [])
 
     def test_unknown_stack(self):
         for kind, p in (("start", {}), ("stop", {}), ("restart", {}), ("remove", {"confirm": "nope", "with_data": True})):
@@ -247,7 +249,7 @@ class Allow(Base):
                 self.assertEqual((c[0], c[c.index("-f") + 1]), ("/usr/bin/docker", saved))   # 원본이 아니라 저장한 결과로
         cfg = sj.load_cfg(self.host, "mine")
         self.assertEqual((cfg["services"]["web"]["labels"], cfg["volumes"]["data"]["labels"]), ({"dac.managed": "true"},) * 2)
-        self.assertEqual(cfg["services"]["web"]["ports"][0]["host_ip"], "192.168.0.10")
+        self.assertEqual(cfg["services"]["web"]["ports"][0]["host_ip"], "127.0.0.1")
         mode = lambda p: stat.S_IMODE(os.stat(p).st_mode)   # noqa: E731
         self.assertEqual((mode(sj._state(self.host, "mine")), mode(saved), mode(os.path.join(self.host.path(sj.STACKS), "mine", "compose.yaml"))), (0o700, 0o600, 0o600))
         self.assertEqual(self.make()["code"], "stack_exists")
@@ -279,7 +281,7 @@ class Allow(Base):
         self.fake.add("x", labels={sj.PROJECT: "shop"})
         self.fake.add_volume("old_data")
         d = self.call("docker_stack.options")["data"]
-        self.assertEqual((d["names"], d["ports"], d["lan_ip"], d["mem_available"]), (["old", "shop"], [8081], "192.168.0.10", 1024000))
+        self.assertEqual((d["names"], d["ports"], d["lan_ip"], d["kept"]), (["old", "shop", "x"], [8081], "192.168.0.10", []))
 
 
 if __name__ == "__main__":

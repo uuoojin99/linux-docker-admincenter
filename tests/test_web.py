@@ -254,7 +254,7 @@ class Pages(Base):
 
     def test_four_menus(self):
         self.login()
-        for path, tabs in (("/", 0), ("/images", 5), ("/engine", 2), ("/audit", 0), ("/compose", 0)):
+        for path, tabs in (("/", 0), ("/images", 5), ("/engine", 2), ("/audit", 0)):
             html = self.get(path).get_data(as_text=True)
             nav = html.split('class="mainnav"')[1].split("</nav>")[0]
             self.assertEqual((nav.count("<a "), nav.count("aria-current")), (4, 1), path)

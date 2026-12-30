@@ -13,13 +13,11 @@ class Module:
     id: str
     path: str
     menu: str
-    tab: bool = True
 
 
 MENUS = ("containers", "resources", "servers", "audit")   # 문구는 nav.<이름>
 MODULES: tuple[Module, ...] = (
     Module("containers", "/", "containers"),
-    Module("compose", "/compose", "containers", tab=False),
     Module("images", "/images", "resources"),
     Module("volumes", "/volumes", "resources"),
     Module("networks", "/networks", "resources"),
@@ -38,5 +36,5 @@ def nav(active: str | None) -> dict:
     first = {}
     for m in MODULES:
         first.setdefault(m.menu, m.path)
-    tabs = [m for m in MODULES if m.menu == now and m.tab]
+    tabs = [m for m in MODULES if m.menu == now]
     return {"menus": [(k, first[k], k == now) for k in MENUS], "tabs": tabs if len(tabs) > 1 else []}

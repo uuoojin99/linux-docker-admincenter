@@ -16,7 +16,7 @@ def api_list():
     return ops.done(ops.query("docker_image.list"))
 
 
-@bp.get("/api/images/<any(inspect,check_update):what>")
+@bp.get("/api/images/<any(inspect,check_update,hints):what>")
 def api_query(what: str):
     return ops.done(ops.query(f"docker_image.{what}", {"image": request.args.get("image", "")}))
 

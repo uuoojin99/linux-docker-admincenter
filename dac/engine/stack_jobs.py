@@ -395,7 +395,7 @@ def compose(host, params, p):
     if params["create"]:
         _claim(host, name, CUSTOM, [], ())
         meta = {"name": name, "template": CUSTOM, "port": None, "domain": None, "created": time.time()}
-        auto = exposure
+        auto = "local"   # 주소를 쓰지 않은 포트
         _mkdir(_stack_dir(host, name))
     else:
         meta = _active(host, name)
@@ -733,14 +733,14 @@ def _count(host, name):
 
 
 def stack_options(ctx, p):
-    """만들기 화면의 기본값을 정하는 데 필요한 것: 쓸 수 없는 이름과 포트, 이 서버의 주소, 남은 메모리"""
+    """만들기 화면의 기본값을 정하는 데 필요한 것: 쓸 수 없는 이름과 포트, 데이터가 남아 있는 지운 묶음, 이 서버의 주소"""
     only(p, [])
     rows = ctx.docker.containers()
-    names = {m["name"] for m in all_meta(ctx.host)} | {_project_of(c) for c in rows if _project_of(c)}
-    names |= {v["Name"].rsplit("_", 1)[0] for v in ctx.docker.volumes() if "_" in v["Name"]}
-    mem = re.search(r"^MemAvailable:\s+(\d+)", _read(ctx.host, "/proc/meminfo"), re.M)
-    return {"data": {"names": sorted(names), "ports": sorted(busy_ports(ctx.host, rows)), "lan_ip": server_lan_ip(ctx.host),
-                     "mem_available": int(mem[1]) * 1024 if mem else None}, "commands": []}
+    metas = all_meta(ctx.host)
+    kept = {m["name"] for m in metas if m["status"] in ("removed", "failed") and m["template"] == CUSTOM}
+    names = {m["name"] for m in metas} | {_project_of(c) for c in rows if _project_of(c)} | {n.lstrip("/") for c in rows for n in c.get("Names") or []}
+    names |= {v["Name"].rsplit("_", 1)[0] for v in ctx.docker.volumes() if "_" in v["Name"] and (v.get("Labels") or {}).get("dac.managed") != "true"}   # 남의 데이터
+    return {"data": {"names": sorted(names - kept), "kept": sorted(kept), "ports": sorted(busy_ports(ctx.host, rows)), "lan_ip": server_lan_ip(ctx.host)}, "commands": []}
 
 
 def stack_secret(ctx, p):

@@ -11,6 +11,7 @@ from broker import server
 from dac.core import audit, sse
 from dac.engine import policy
 from dac.engine.dockerapi import Docker
+from dac.engine.jobs import Store
 from fakecontainers import SECRET, StatefulDocker
 from fakehost import fake_host
 from fakedocker import wait_until
@@ -22,7 +23,7 @@ class Base(test_web.Base):
         d = self.enterTemp()
         self.fake = StatefulDocker(os.path.join(d, "d.sock")).start()
         self.srv = server.BrokerServer(os.path.join(d, "b.sock"), allowed_uids=[os.getuid()], docker=Docker(self.fake.path),
-                                       settings={"stacks_dir": d}, host=fake_host(d, self.fake.path), journal=server.Journal(stream=None))
+                                       settings={"stacks_dir": d}, host=fake_host(d, self.fake.path), journal=server.Journal(stream=None), jobs=Store(os.path.join(d, "jobs")))
         threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         os.environ["DAC_BROKER_SOCK"] = self.srv.server_address
         self.addCleanup(self.fake.stop)
@@ -62,11 +63,10 @@ class Deny(Base):
         self.assertEqual((self.fake.find("a")["State"]["Status"], self.fake.find("b")["State"]["Status"]), ("exited", "running"))
 
     def test_env_values_not_in_audit(self):
-        r = self.send("POST", "/api/containers", {"name": "app", "image": "nginx:1.27", "ports": [], "exposure": "local", "volumes": [],
-                                                  "env": [{"name": "PW", "value": SECRET}], "restart": "no", "memory_mb": 64, "cpus": None})
+        r = self.send("POST", "/api/compose", {"name": "app", "text": f"services: {{a: {{image: x, environment: {{PW: {SECRET}}}}}}}", "exposure": "local", "create": True, "secrets": {"a": {"PW": SECRET}}, "version": None, "backup": False})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         e = self.log()[-1]
-        self.assertEqual((e["target"], e["params"]["env"]), ("app", ["PW"]))
+        self.assertEqual((e["target"], e["params"]), ("app", {"name": "app", "exposure": "local"}))
         self.assertNotIn(SECRET, json.dumps(self.log()) + r.get_data(as_text=True))
 
     def test_policy_codes_have_text(self):

@@ -63,7 +63,11 @@ class RealHost(ComposeHost):
     def run(self, cmd, log=None, timeout=60, env=None):
         """up 은 compose 처럼 서비스마다 컨테이너를 만들고, 바뀐 것만 새 컨테이너로 바꾼다."""
         rc, out = super().run(cmd, log, timeout, env)
-        if rc or "compose" not in cmd or cmd[cmd.index("-f") + 2] != "up":
+        op = cmd[cmd.index("-f") + 2] if "compose" in cmd else None
+        if not rc and op == "down":
+            for c in [c for c in self.fake.containers.values() if c["Config"]["Labels"].get(sj.PROJECT) == cmd[cmd.index("-p") + 1]]:
+                del self.fake.containers[c["Id"]]
+        if rc or op != "up":
             return rc, out
         name, args = cmd[cmd.index("-p") + 1], cmd[cmd.index("300") + 1:]
         with open(cmd[cmd.index("-f") + 1]) as f:
@@ -79,7 +83,7 @@ class RealHost(ComposeHost):
             if now:
                 del self.fake.containers[now["Id"]]
             self.n += 1
-            i = self.fake.add(f"{name}-{svc}-{self.n}", self.crash.get(s.get("image"), "running"), labels={sj.PROJECT: name, "com.docker.compose.service": svc, "dac.managed": "true"},
+            i = self.fake.add(s.get("container_name") or f"{name}-{svc}-{self.n}", self.crash.get(s.get("image"), "running"), labels={sj.PROJECT: name, "com.docker.compose.service": svc, "dac.managed": "true"},
                               ports=[{"IP": p["host_ip"], "PublicPort": int(p["published"]), "PrivatePort": p["target"], "Type": p["protocol"]} for p in s.get("ports", [])])
             self.fake.containers[i].update(_svc=svc, _cfg=s)
             if s.get("image") in self.crash:
@@ -202,6 +206,27 @@ class Deny(EditBase):
         self.assertEqual(self.call("docker_stack.version", name="shop", id="../meta")["code"], "invalid_param")
 
 
+class Create(EditBase):
+    def test_ports_without_an_address_stay_on_this_server(self):
+        self.ok('services: {a: {image: "a:1", container_name: one, ports: ["18080:80", "0.0.0.0:18081:81"]}}', name="one", create=True, exposure="internet")
+        self.assertEqual([p["host_ip"] for p in self.cfg("one")["services"]["a"]["ports"]], ["127.0.0.1", "0.0.0.0"])
+
+    def test_new_secret_values(self):
+        self.ok('services: {a: {image: "a:1", environment: {A_PASSWORD: "***", B: x}}}', name="one", create=True, secrets={"a": {"A_PASSWORD": PW}})
+        self.assertEqual(self.cfg("one")["services"]["a"]["environment"], {"A_PASSWORD": PW, "B": "x"})
+        self.assertNotIn(PW, self.file("one"))
+
+    def test_names(self):
+        self.fake.add("alone")
+        self.ok(SHOP, create=True)
+        self.job("docker_stack.remove", name="shop", confirm="shop", with_data=False)
+        self.ok("services: {a: {image: 'a:1'}}", name="two", create=True)
+        o = self.call("docker_stack.options")["data"]
+        self.assertEqual((o["kept"], {"alone", "two"} <= set(o["names"]), "shop" in o["names"]), (["shop"], True, False))
+        self.fake.add_volume("shop_data", labels={"dac.managed": "true"})
+        self.ok(SHOP, create=True)   # 지운 것과 같은 이름이면 데이터를 이어서 쓴다
+
+
 class Same(EditBase):
     def test_saving_unchanged_keeps_everything(self):
         """완료 기준: 여러 종류를 읽어 바꾸지 않고 저장하면 설정이 같고, 아무 컨테이너도 건드리지 않는다."""
@@ -234,6 +259,7 @@ class Same(EditBase):
     def test_server_address_changes(self):
         """고른 범위가 '같은 네트워크'면 글에 적힌 주소도 새 주소로 바꾼다."""
         self.ok(SHOP.replace("127.0.0.1", "192.168.0.10"), create=True, exposure="lan")
+        self.assertEqual(self.call("docker_container.overview")["data"]["stacks"][0]["problem"], None)
         with open(self.host.path("/proc/net/fib_trie")) as f:
             t = f.read()
         with open(self.host.path("/proc/net/fib_trie"), "w") as f:
