@@ -3,5 +3,7 @@
 <div class="module-head"><h1>{{ t('module.security.name') }}</h1><button type="button" class="btn small-btn" id="refresh">{{ t('common.refresh') }}</button></div>
 <p class="lead">{{ t('module.security.desc') }}</p>
 <div id="security" aria-live="polite"><p class="muted">{{ t('common.loading') }}</p></div>
+<div id="job" class="spaced"></div>
+<div id="vulns"></div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/security.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/security.js') }}"></script><script src="{{ url_for('static', filename='js/vulns.js') }}"></script>{% endblock %}

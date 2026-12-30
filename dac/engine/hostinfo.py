@@ -2,6 +2,7 @@
 
 Host 는 명령 실행과 파일 위치를 한곳에 모은 것이다 (시험은 가짜 Host 를 쓴다).
 """
+import hashlib
 import json
 import os
 import pwd
@@ -9,6 +10,7 @@ import re
 import shutil
 import subprocess
 import threading
+import urllib.request
 
 from .dockerapi import Docker
 
@@ -23,6 +25,13 @@ VERSION_RE = re.compile(r"[0-9]+:([0-9]+)\.([0-9]+)\.([0-9]+)-[0-9A-Za-z.~+]{1,6
 SIZE_RE = re.compile(r"[1-9][0-9]{0,3}[kmg]")
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "HOME": "/root",
        "DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_SUSPEND": "1"}
+
+
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise ValueError("redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class Host:
@@ -53,6 +62,24 @@ class Host:
         r = subprocess.run(cmd, shell=False, env=dict(env), cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            errors="replace", timeout=timeout, check=False, **drop)
         return r.returncode, r.stdout, r.stderr
+
+    def fetch(self, url, path, sha256, limit):
+        """코드에 적힌 주소의 파일을 받는다. 체크섬이 다르면 지우고 ValueError."""
+        h, size = hashlib.sha256(), 0
+        opener = urllib.request.build_opener(_HttpsOnly)
+        with opener.open(url, timeout=60) as r, open(path, "wb") as f:
+            while True:
+                part = r.read(2 ** 20)
+                if not part:
+                    break
+                size += len(part)
+                if size > limit:
+                    break
+                h.update(part)
+                f.write(part)
+        if size > limit or h.hexdigest() != sha256:
+            os.unlink(path)
+            raise ValueError("checksum")
 
     def run(self, cmd, log=None, timeout=60, env=None):
         """(종료 코드, 출력). log 를 주면 한 줄씩 바로 넘긴다."""

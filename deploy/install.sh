@@ -60,6 +60,9 @@ if ! id "$ACCOUNT" >/dev/null 2>&1; then
     useradd --system --user-group --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin \
         --comment "Docker Admin Center" "$ACCOUNT"
 fi
+# 이미지 취약점 검사기를 실행하는 계정. DAC 의 데이터와 도커에 접근할 수 없다
+id dac-scan >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin \
+    --comment "Docker Admin Center (scanner)" dac-scan
 [ "$(id -u "$ACCOUNT")" != 0 ] || die "$ACCOUNT 계정이 root 입니다"
 for g in docker sudo lxd; do
     if id -nG "$ACCOUNT" | tr ' ' '\n' | grep -qx "$g"; then
@@ -71,7 +74,7 @@ echo "== 3) 코드와 데이터"
 NEW="$APP.new"
 rm -rf "$NEW"
 install -d -o root -g root -m 0755 "$NEW"
-cp -r "$SRC/app.py" "$SRC/dac" "$SRC/broker" "$SRC/deploy" "$SRC/templates_catalog" "$NEW/"
+cp -r "$SRC/app.py" "$SRC/dac" "$SRC/broker" "$SRC/deploy" "$SRC/templates_catalog" "$SRC/LICENSE" "$SRC/NOTICE" "$NEW/"
 find "$NEW" -name __pycache__ -type d -prune -exec rm -rf {} +
 chown -R root:root "$NEW"
 find "$NEW" -type d -exec chmod 0755 {} +

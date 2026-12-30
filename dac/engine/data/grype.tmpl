@@ -1,0 +1,2 @@
+{{range .Matches}}{{list .Vulnerability.ID .Vulnerability.Severity .Artifact.Name .Artifact.Version .Vulnerability.Fix.State .Vulnerability.Fix.Versions .Vulnerability.DataSource | toJson}}
+{{end}}
