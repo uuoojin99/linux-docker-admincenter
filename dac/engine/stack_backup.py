@@ -138,7 +138,7 @@ def snapshot(host, p, name, reason):
         os.rename(tmp, _dir(host, name, bid))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    auto = [b for b in backups(host, name) if b["reason"] != "manual"]
+    auto = [b for b in backups(host, name) if b["reason"] not in ("manual", "scheduled")]   # 예약 백업은 정한 개수만큼 schedule.py 가 남긴다
     for b in auto[KEEP_AUTO:]:
         shutil.rmtree(_dir(host, name, b["id"]))
     return bid
@@ -250,6 +250,16 @@ def _again(host, p, name):
         sj._up(host, p, name)
 
 
+def take(host, p, name, reason, was):
+    """백업하고 ID 를 돌려준다. 실패하면 멈춘 서비스를 다시 켠다. 성공하면 부른 쪽이 켠다."""
+    try:
+        return snapshot(host, p, name, reason)
+    except BaseException:
+        if was:
+            _again(host, p, name)
+        raise
+
+
 # ---------------- 작업 ----------------
 def create(host, params, p):
     name = params["name"]
@@ -257,12 +267,7 @@ def create(host, params, p):
     if meta["status"] != "ready":
         raise JobError("stack_not_ready")
     was = _running(host, name)
-    try:
-        bid = snapshot(host, p, name, "manual")
-    except BaseException:
-        if was:
-            _again(host, p, name)
-        raise
+    bid = take(host, p, name, "manual", was)
     if was:
         p.step("up")
         sj._up(host, p, name)

@@ -57,7 +57,8 @@ class Store:
         return sorted((n for n in os.listdir(self.base) if ID_RE.fullmatch(n)), reverse=True)
 
     def submit(self, kind, params, actor, now=None):
-        with self._lock:
+        with self._lock, open(os.path.join(self.base, ".submit"), "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)   # 중개 서비스와 예약 확인은 다른 프로세스다
             old = self.ids()
             if any(self.get(j)["state"] in ("queued", "running") for j in old[:3]):
                 raise JobError("job_busy")

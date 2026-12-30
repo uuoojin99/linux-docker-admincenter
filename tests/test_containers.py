@@ -8,7 +8,7 @@ import unittest
 import _path  # noqa: F401
 from broker import job, server
 from dac.core import broker_client as client
-from dac.engine import jobkinds
+from dac.engine import jobkinds, schedule
 from dac.engine.dockerapi import Docker
 from dac.engine.jobs import JobError, Store
 from fakecontainers import SECRET, StatefulDocker
@@ -285,7 +285,7 @@ class Pull(Base):
     def test_kinds(self):
         with self.assertRaises(JobError):
             jobkinds.validate("docker_image.build", {})
-        self.assertEqual(set(jobkinds.SPEC), set(jobkinds.JOBS))
+        self.assertEqual(set(jobkinds.SPEC) | set(schedule.INTERNAL), set(jobkinds.JOBS))
 
 
 if __name__ == "__main__":

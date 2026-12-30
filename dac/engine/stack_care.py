@@ -3,12 +3,13 @@
 아는 원인만 말한다. 모르는 것은 unknown 으로 알리고 기록 원문을 보여 준다.
 """
 import re
+import time
 
-from . import hostinfo, stack_jobs as sj
+from . import hostinfo, schedule, stack_jobs as sj
 from .dockerapi import Docker, DockerError
 from .params import STACK_RE, ActionError, only, text
 
-PROBLEMS = {"failed", "stopped", "crashed", "oom", "restarting", "unhealthy", "address_changed", "no_lan", "missing", "disk_low", "memory_low"}
+PROBLEMS = {"failed", "stopped", "crashed", "oom", "restarting", "unhealthy", "address_changed", "no_lan", "missing", "disk_low", "memory_low", "backup_failed", "backup_late"}
 LOW_MEMORY = 200 * 1024 * 1024
 LOG_LINES = 80
 
@@ -53,6 +54,7 @@ def diagnose(ctx, p):
             continue
         if code:
             rows.append({"name": m["name"], "code": code, "fix": fix})
+    rows += [{"name": n, "code": c, "fix": None} for c, n in sorted(schedule.warnings(ctx.host, time.time()))]
     if ctx.host.free_bytes() < hostinfo.MIN_FREE:
         rows.append({"name": None, "code": "disk_low", "fix": None})
     mem = re.search(r"^MemAvailable:\s+(\d+)", sj._read(ctx.host, "/proc/meminfo"), re.M)

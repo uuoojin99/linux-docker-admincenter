@@ -13,7 +13,7 @@ def page():
 
 @bp.get("/api/backups")
 def api_list():
-    return ops.done(stacks=ops.query("docker_stack.list")["data"], backups=ops.query("docker_backup.list")["data"])
+    return ops.done(stacks=ops.query("docker_stack.list")["data"], backups=ops.query("docker_backup.list")["data"], schedules=ops.query("docker_backup.schedules")["data"])
 
 
 @bp.post("/api/backups/<any(create,restore,remove):op>")
@@ -22,3 +22,9 @@ def api_run(op: str):
     action = f"docker_backup.{op}"
     res = ops.perform(action, body, target=str(body.get("name"))[:64])
     return ops.done(job=res["data"]["job"], kind=action)
+
+
+@bp.post("/api/backups/<any(schedule,unschedule):op>")
+def api_schedule(op: str):
+    body = ops.json_body()
+    return ops.done(ops.perform(f"docker_backup.{op}", body, target=str(body.get("name"))[:64]))

@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 
+from . import schedule
 from .dockerapi import DockerError
 from .params import CONTAINER_RE, ActionError, integer, only
 
@@ -28,7 +29,7 @@ PERIODS = {"hour": ("raw", 3600, 10), "day": ("m1", 86400, 300), "week": ("m1", 
 MAX_CONTAINERS = 200
 MAX_EVENTS = 5000
 EVENTS = ("create", "start", "die", "oom", "health_status", "pause", "unpause", "destroy")
-ALERTS = {"unhealthy", "restarting", "oom", "disk", "docker_down"}
+ALERTS = {"unhealthy", "restarting", "oom", "disk", "docker_down", "backup_failed", "backup_late"}
 DISK_ON, DISK_OFF = 80, 78   # 80% 근처에서 켜졌다 꺼졌다 하지 않게
 CRASHES, CRASH_WINDOW, OOM_WINDOW = 3, 600, 3600
 NORMAL_EXIT = (0, 137, 143)
@@ -208,6 +209,8 @@ class Collector:
         disk = rows[HOST]["disk"]
         if disk >= DISK_ON or disk >= DISK_OFF and ("disk", "") in self.store.open_alerts():
             active.add(("disk", ""))
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            active |= schedule.warnings(self.host, now)
         self.store.add(now, rows)
         self.store.set_alerts(now, active)
         if int(now) // 60 != self.rolled:

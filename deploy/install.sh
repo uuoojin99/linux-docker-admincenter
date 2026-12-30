@@ -34,7 +34,7 @@ if [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then die "포트는 1024~65535
 [ "$(id -u)" = 0 ] || die "root 권한이 필요합니다: sudo sh deploy/install.sh"
 [ "$SRC" != "$APP" ] || die "내려받은 저장소 폴더에서 실행하세요 ($APP 자신을 덮어쓸 수 없음)"
 for f in app.py dac/web.py broker/server.py deploy/dac deploy/uninstall.sh deploy/dac-web.service deploy/dac-broker.service \
-        deploy/dac-job.service deploy/dac-job.path templates_catalog/site/compose.yaml; do
+        deploy/dac-job.service deploy/dac-job.path deploy/dac-schedule.service deploy/dac-schedule.timer templates_catalog/site/compose.yaml; do
     [ -f "$SRC/$f" ] || die "저장소 파일이 없습니다: $f"
 done
 if systemctl is-active -q dac-job.service || [ "$(systemctl show -p ActiveState --value dac-job.service 2>/dev/null)" = activating ]; then
@@ -94,11 +94,12 @@ fi
 
 echo "== 4) 서비스"
 install -o root -g root -m 0644 "$APP/deploy/dac-broker.service" "$APP/deploy/dac-web.service" \
-    "$APP/deploy/dac-job.service" "$APP/deploy/dac-job.path" /etc/systemd/system/
+    "$APP/deploy/dac-job.service" "$APP/deploy/dac-job.path" \
+    "$APP/deploy/dac-schedule.service" "$APP/deploy/dac-schedule.timer" /etc/systemd/system/
 install -o root -g root -m 0755 "$APP/deploy/dac" /usr/local/bin/dac
 systemctl daemon-reload
-systemctl enable -q dac-broker.service dac-web.service dac-job.path
-systemctl restart dac-broker.service dac-web.service dac-job.path
+systemctl enable -q dac-broker.service dac-web.service dac-job.path dac-schedule.timer
+systemctl restart dac-broker.service dac-web.service dac-job.path dac-schedule.timer
 i=0
 until [ -S /run/dac/broker.sock ] && ss -ltn | grep -q "127.0.0.1:$PORT "; do
     i=$((i + 1))

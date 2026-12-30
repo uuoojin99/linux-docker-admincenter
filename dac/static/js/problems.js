@@ -19,8 +19,9 @@
       el("div", { class: "toolbar" }, p.fix ? button(t(`problems.fix.${p.fix}`), () => fix(p), "primary") : null,
         p.code === "failed" ? el("a", { class: "btn primary", href: "/" }, t("create.home")) : null,
         p.code === "disk_low" ? el("a", { class: "btn primary", href: "/cleanup" }, t("module.cleanup.name")) : null,
-        p.name ? button(t("problems.show_log"), async () => area.replaceChildren(await log(p.name)), "") : null,
-        p.name ? el("a", { class: "btn", href: "/backups" }, t("problems.to_backup")) : null), area);
+        p.code.startsWith("backup_") ? el("a", { class: "btn primary", href: "/backups" }, t("problems.open_backup")) : null,
+        p.name && !p.code.startsWith("backup_") ? button(t("problems.show_log"), async () => area.replaceChildren(await log(p.name)), "") : null,
+        p.name && !p.code.startsWith("backup_") ? el("a", { class: "btn", href: "/backups" }, t("problems.to_backup")) : null), area);
   }
   async function load() {
     const s = (await getJSON("/api/services")).data;

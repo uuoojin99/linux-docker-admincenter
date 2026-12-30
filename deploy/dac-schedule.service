@@ -1,0 +1,26 @@
+# DAC 예약 확인 (root): 할 것이 있으면 요청함에 요청만 남긴다. 실제 백업은 dac-job.service 가 한다.
+[Unit]
+Description=Docker Admin Center (schedule check)
+After=docker.service dac-job.path
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/dac
+Environment=LANG=C.UTF-8
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m broker.schedule
+TimeoutStartSec=60
+UMask=0077
+SyslogIdentifier=dac-schedule
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dac-broker
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes

@@ -22,9 +22,10 @@ if [ $PURGE = 1 ] && [ -t 0 ]; then
     [ "$answer" = dac ] || { echo "취소했습니다."; exit 1; }
 fi
 
-systemctl disable --now dac-web.service dac-job.path dac-broker.service 2>/dev/null || true
+systemctl disable --now dac-schedule.timer dac-web.service dac-job.path dac-broker.service 2>/dev/null || true
 rm -f /etc/systemd/system/dac-web.service /etc/systemd/system/dac-broker.service \
-    /etc/systemd/system/dac-job.service /etc/systemd/system/dac-job.path /etc/default/dac-web
+    /etc/systemd/system/dac-job.service /etc/systemd/system/dac-job.path \
+    /etc/systemd/system/dac-schedule.service /etc/systemd/system/dac-schedule.timer /etc/default/dac-web
 systemctl daemon-reload
 rm -f /usr/local/bin/dac
 rm -rf /opt/dac /opt/dac.old /opt/dac.new

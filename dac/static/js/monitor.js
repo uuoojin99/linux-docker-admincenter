@@ -98,7 +98,7 @@
     return el("section", { class: `card notice alert-${a.ended ? "old" : "on"}` }, el("h2", {}, a.name ? `${a.name}: ` : "", t(`alert.${a.code}.title`), " ",
       a.ended ? chip(t("alert.ended"), "good") : chip(t(a.acked ? "alert.acked" : "alert.active"), a.acked ? "" : "danger")),
     a.ended ? null : el("p", {}, t(`alert.${a.code}.body`)), el("p", { class: "muted small" }, t(a.ended ? "alert.from_to" : "alert.since", { from: fmtTime(a.started), to: fmtTime(a.ended) })),
-    a.ended ? null : el("div", { class: "toolbar" }, el("a", { class: "btn primary", href: { disk: "/cleanup", docker_down: "/" }[a.code] || "/problems" }, t({ disk: "module.cleanup.name", docker_down: "module.services.name" }[a.code] || "module.problems.name")),
+    a.ended ? null : el("div", { class: "toolbar" }, el("a", { class: "btn primary", href: { disk: "/cleanup", docker_down: "/", backup_failed: "/backups", backup_late: "/backups" }[a.code] || "/problems" }, t({ disk: "module.cleanup.name", docker_down: "module.services.name", backup_failed: "problems.open_backup", backup_late: "problems.open_backup" }[a.code] || "module.problems.name")),
       a.acked ? null : button(t("alert.ack"), async () => { await send("/api/alerts/ack", "POST", { id: a.id }); await loadNow(); window.DAC.alertBadge(); }, "")));
   }
 

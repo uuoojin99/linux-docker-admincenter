@@ -377,10 +377,11 @@ class Care(Base2):
     def test_texts(self):
         for lang in i18n.LANGS:
             keys = [f"problems.{c}.{k}" for c in stack_care.PROBLEMS for k in ("title", "body")]
-            keys += [f"backup.reason.{r}" for r in ("manual", "before_update", "before_restore")]
+            keys += [f"backup.reason.{r}" for r in ("manual", "before_update", "before_restore", "scheduled")]
             self.assertEqual([k for k in keys if k not in i18n.CATALOGS[lang]], [])
 
 
+DataBase = Base2   # test_schedule.py 가 쓴다
 del Base2, Base   # 불러온 바탕 클래스가 다시 실행되지 않게
 
 if __name__ == "__main__":

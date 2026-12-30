@@ -8,7 +8,7 @@ import os
 import secrets
 from pathlib import Path
 
-VERSION = "0.8.0-dev"
+VERSION = "0.9.0-dev"
 INSTALL_DIR = "/opt/dac"
 
 

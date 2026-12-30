@@ -1,0 +1,10 @@
+# 10분마다 예약 백업을 할 때가 됐는지 확인한다
+[Unit]
+Description=Docker Admin Center (schedule)
+
+[Timer]
+OnCalendar=*:0/10
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
