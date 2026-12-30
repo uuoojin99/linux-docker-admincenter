@@ -14,7 +14,7 @@ from .target import BrokerError
 
 DENIED = {"policy_denied", "invalid_param", "unknown_action", "forbidden_peer", "bad_request", "request_too_large"}
 STATUS = {"job_busy": 409, "job_not_found": 404, "container_not_found": 404, "image_not_found": 404, "container_running": 409, "network_not_found": 404, "volume_not_found": 404,
-          "network_system": 409, "stack_not_found": 404, "scan_not_found": 404, "alert_not_found": 404, "metrics_unavailable": 503, "network_in_use": 409, "volume_in_use": 409, "subnet_conflict": 409,
+          "network_system": 409, "stack_not_found": 404, "alert_not_found": 404, "metrics_unavailable": 503, "network_in_use": 409, "volume_in_use": 409, "subnet_conflict": 409,
           "container_in_stack": 409, "name_in_use": 409, "image_in_use": 409, "image_tag_exists": 409, "registry_error": 502, "too_many_streams": 503,
           "broker_unavailable": 503, "docker_unavailable": 503, "busy": 503, "invalid_param": 400, "bad_request": 400,
           "request_too_large": 413, "policy_denied": 403, "unknown_action": 403, "forbidden_peer": 403}

@@ -1,7 +1,7 @@
 "use strict";
 // 내 서비스: 준비되지 않았으면 이유와 다음에 할 일을, 준비됐으면 서비스 목록을 보여 준다.
 (() => {
-  const { t, el, chip, getJSON, send, showError, confirmSimple, confirmTyped, form, button, secretBox, uploadBox, watchJob } = window.DAC;
+  const { t, el, chip, getJSON, send, showError, confirmSimple, confirmTyped, form, button, secretBox, watchJob } = window.DAC;
   const box = document.getElementById("services");
   const KIND = { running: "good", stopped: "", partial: "warn", starting: "", creating: "", unhealthy: "danger", failed: "danger" };
 
@@ -49,16 +49,14 @@
     const run = async (op, body = {}) => watch((await send(`/api/stacks/${op}`, "POST", { name: s.name, ...body })).data);
     const up = ["running", "starting", "unhealthy", "partial"].includes(s.state);
     return el("section", { class: "card svc-card" }, el("div", {}, el("h2", {}, s.name, " ", chip(t(`services.state.${s.state}`), KIND[s.state])),
-      el("p", {}, t(`template.${s.template}.name`), " · ", t(`create.who.${s.exposure}`)), up && s.address ? el("p", { class: "muted" }, s.address) : null),
+      el("p", {}, t(`create.who.${s.exposure}`)), up && s.address ? el("p", { class: "muted" }, s.address) : null),
       el("div", { class: "row-actions" },
         up && s.web ? el("a", { class: "btn primary", href: s.address, target: "_blank", rel: "noopener noreferrer" }, t("services.open")) : null,
         s.state === "stopped" || s.state === "partial" ? button(t("containers.op.start"), () => run("start"), "primary") : null,
         s.state === "unhealthy" ? button(t("containers.op.restart"), () => run("restart"), "primary") : null,
         s.login && s.state !== "failed" ? button(t("services.login"), () => form({ title: s.name, intro: el("div", {}, el("p", {}, s.address), secretBox(s.name)), fields: [], submit: t("common.close"), noCancel: true }), "") : null,
         up ? button(t("containers.op.stop"), async () => { if (await confirmSimple(t("services.stop_title", { name: s.name }), t("services.stop_body"), t("containers.op.stop"), true)) await run("stop"); }, "") : null,
-        s.update ? button(t("services.update"), async () => { if (await confirmSimple(t("services.update_title", { name: s.name }), t("services.update_body"), t("services.update"))) await run("update", { source: null }); }, "") : null,
-        s.upload && s.state !== "failed" && s.state !== "creating" ? button(t("services.replace"), () => replace(s), "") : null,
-        s.kind === "custom" && s.state !== "creating" ? el("a", { class: "btn", href: `/compose?edit=${encodeURIComponent(s.name)}` }, t("services.edit")) : null,
+        s.custom && s.state !== "creating" ? el("a", { class: "btn", href: `/compose?edit=${encodeURIComponent(s.name)}` }, t("services.edit")) : null,
         s.state === "unhealthy" || s.state === "partial" || s.state === "failed" ? el("a", { class: "btn", href: "/problems" }, t("module.problems.name")) : null,
         s.state !== "creating" ? button(t("common.delete"), async () => {
           const v = await confirmTyped({ title: t("services.remove_title", { name: s.name }), message: t("services.remove_body"), expect: s.name,
@@ -66,12 +64,7 @@
           if (v) await run("remove", { confirm: v.confirm, with_data: !!v.with_data || !s.has_data });
         }, "danger") : null));
   }
-  function replace(s) {
-    box.replaceChildren(el("h2", {}, t("services.replace_title", { name: s.name })), el("p", {}, t("services.update_body")),
-      uploadBox([s.upload], async (source) => watch((await send("/api/stacks/update", "POST", { name: s.name, source })).data)),
-      el("div", { class: "toolbar spaced-top" }, button(t("create.back"), load, "")));
-  }
-  const createButton = () => el("a", { class: "btn primary big", href: "/create" }, `+ ${t("module.create.name")}`);
+  const createButton = () => el("a", { class: "btn primary big", href: "/compose" }, `+ ${t("module.compose.name")}`);
 
   function ready(d) {
     const list = d.stacks.map(card);

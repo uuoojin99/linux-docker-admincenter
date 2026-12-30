@@ -443,59 +443,6 @@ window.DAC = (() => {
     return area;
   }
 
-  // 내 파일 올리기: 폴더 또는 zip. 앱이면 실행할 파일과 번호를 확인받는다. onReady({upload, entry, port}, 종류)
-  // 화면마다 받을 수 있는 종류(kinds)가 다르다
-  function uploadBox(kinds, onReady) {
-    const msg = el("p", { role: "status" }), next = el("div", {});
-    const pickZip = el("input", { type: "file", accept: ".zip,.war", id: "up-zip" }), pickDir = el("input", { type: "file", webkitdirectory: "", id: "up-dir" });
-    async function go(input, folder) {
-      if (!input.files.length) return;
-      next.replaceChildren();
-      const form = new FormData();
-      let size = 0;
-      for (const f of input.files) {
-        if (folder && /(^|\/)(node_modules|\.git|__pycache__|\.?venv)\//.test(f.webkitRelativePath)) continue;
-        form.append("file", f, "f");
-        size += f.size;
-        if (folder) form.append("path", f.webkitRelativePath);
-      }
-      msg.className = "";
-      msg.textContent = t("upload.sending");
-      pickZip.disabled = pickDir.disabled = true;
-      try {
-        if (size > 200 * 1048576) throw new Error(t("upload.error.too_big"));
-        const d = (await request("/api/uploads", { method: "POST", body: form })).data;
-        if (!kinds.includes(d.kind)) throw new Error(t(kinds.includes("static") ? "upload.need_site" : "upload.need_app"));
-        msg.textContent = t("upload.ok", { files: d.files, size: fmt.bytes(d.bytes) }) + (d.skipped ? " " + t("upload.skipped", { n: d.skipped }) : "");
-        next.replaceChildren(ask(d));
-      } catch (err) { msg.className = "error"; msg.textContent = err.message; }
-      finally { pickZip.disabled = pickDir.disabled = false; input.value = ""; }
-    }
-    function ask(d) {
-      if (d.kind === "static" || d.kind === "java") return button(t("common.next"), () => onReady({ upload: d.upload, entry: null, port: null }, d.kind), "primary");
-      const err = el("p", { class: "error", role: "alert" });
-      const entry = el("select", { id: "up-entry" }, d.start ? el("option", { value: "" }, "npm start") : d.entry ? null : el("option", { value: "?" }, t("upload.choose")),
-        d.entries.map((x) => el("option", { value: x }, x)));
-      if (!d.start && d.entry) entry.value = d.entry;
-      const port = el("input", { type: "number", id: "up-port", min: "1", max: "65535" });
-      port.value = d.port || "";
-      return el("div", {}, el("p", {}, t(`upload.kind.${d.kind}`)),
-        el("div", { class: "field" }, el("label", { for: "up-entry" }, t("upload.entry")), entry),
-        el("div", { class: "field" }, el("label", { for: "up-port" }, t("upload.port")), port, el("small", { class: "muted" }, t(d.port ? "upload.port_found" : "upload.port_help"))),
-        el("p", { class: "muted" }, t("upload.app_note")), err,
-        button(t("common.next"), () => {
-          const p = Number(port.value);
-          if (entry.value === "?" || !(p >= 1 && p <= 65535)) { err.textContent = t("upload.fill"); return null; }
-          return onReady({ upload: d.upload, entry: entry.value || null, port: p }, d.kind);
-        }, "primary"));
-    }
-    pickZip.addEventListener("change", () => go(pickZip, false));
-    pickDir.addEventListener("change", () => go(pickDir, true));
-    return el("div", { class: "card" }, el("p", {}, t(kinds.includes("static") ? "upload.site_help" : "upload.app_help")),
-      el("div", { class: "field" }, el("label", { for: "up-dir" }, t("upload.folder")), pickDir),
-      el("div", { class: "field" }, el("label", { for: "up-zip" }, t("upload.zip")), pickZip), msg, next);
-  }
-
   // 모든 화면의 메뉴에 확인하지 않은 알림 수를 보여 준다
   async function alertBadge() {
     const a = document.querySelector('#sidebar a[href="/monitor"] .nav-text');
@@ -508,7 +455,7 @@ window.DAC = (() => {
   alertBadge();
   setInterval(() => { if (!document.hidden) alertBadge(); }, 60000);
 
-  return { alertBadge, uploadBox, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+  return { alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.

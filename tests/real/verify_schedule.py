@@ -19,6 +19,7 @@ from dac.engine.dockerapi import Docker  # noqa: E402
 from dac.engine.hostinfo import Host  # noqa: E402
 
 NAME = "dacverify-schedule"
+TEXT = "services:\n  db:\n    image: redis:8-alpine\n    command: redis-server --appendonly yes\n    volumes: ['data:/data']\n    mem_limit: 64m\nvolumes:\n  data:\n"
 
 
 def systemctl(*args):
@@ -62,7 +63,7 @@ def main():
         return {"code": "시간 초과"}
 
     try:
-        job("docker_stack.create", name=NAME, template="db-redis", exposure="local", port=18098, domain=None, source=None)
+        job("docker_stack.compose", name=NAME, text=TEXT, exposure="local", create=True)
         sc.schedule_set(ctx, {"name": NAME, "every": "day", "weekday": None, "hour": time.localtime().tm_hour, "keep": 1})
         report("다음 예약이 앞으로의 시각", sc.schedule_list(ctx, {})["data"][0]["next"] > time.time())
         st = fire()

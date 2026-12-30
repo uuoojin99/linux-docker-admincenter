@@ -1,10 +1,10 @@
-"""서비스 백업·복원·업데이트 (root 실행기). 표준 라이브러리만 사용.
+"""묶음 백업·복원 (root 실행기). 표준 라이브러리만 사용.
 
   /var/lib/dac-broker/backups/<이름>/<id>/   root 전용
       info.json          시각, 이유, 파일마다 sha256
       meta.json, compose.json, files.tar.gz (서비스 파일과 비밀번호), vol-<이름>.tar.gz (저장 데이터)
 
-데이터가 바뀌는 중에 복사하면 깨질 수 있어 잠시 멈추고 복사한다. 업데이트와 복원은 항상 지금 상태를 먼저 백업하고,
+데이터가 바뀌는 중에 복사하면 깨질 수 있어 잠시 멈추고 복사한다. 고치기와 복원은 항상 지금 상태를 먼저 백업하고,
 실패하면 그 백업으로 되돌린다.
 """
 import contextlib
@@ -17,7 +17,6 @@ import shutil
 import time
 
 from . import stack_jobs as sj
-from . import catalog
 from .dockerapi import DockerError
 from .engine_jobs import _need_space, _write
 from .jobs import JobError
@@ -39,7 +38,6 @@ SPEC = {
     "docker_backup.create": {"name": sj._name},
     "docker_backup.restore": {"name": sj._name, "id": _id, "confirm": lambda v: isinstance(v, str)},
     "docker_backup.remove": {"name": sj._name, "id": _id},
-    "docker_stack.update": {"name": sj._name, "source": sj._source},
 }
 
 
@@ -322,31 +320,7 @@ def remove(host, params, p):
     return {"name": params["name"]}
 
 
-def update(host, params, p):
-    """새 템플릿(이미지 버전)과 새로 올린 내용을 적용한다. 저장 데이터와 비밀번호는 그대로 쓴다."""
-    name, source = params["name"], params["source"]
-    meta = sj._active(host, name)
-    if meta["status"] != "ready":
-        raise JobError("stack_not_ready")
-    tpl = sj.template(host, meta)
-    if tpl["id"] == sj.CUSTOM or source and not tpl.get("upload"):
-        raise JobError("invalid_param", "name" if tpl["id"] == sj.CUSTOM else "source")
-    _need_space(host)
-    with sj._opened(host, source, tpl) as up:
-        new = {**meta, **sj.app_info(up, source, tpl)}
-        with undoable(host, p, name, "before_update", "update_undone"):
-            p.step("prepare")
-            sj.copy_files(host, new, tpl, up)
-            sj._make_secrets(host, name, tpl["secrets"])
-            p.step("check")
-            sj.save(host, name, sj.render(host, new), new["exposure"])
-            sj.launch(host, p, name)
-    sj._save_meta(host, new, release=catalog.release(tpl["id"]))
-    sj.drop_upload(host, source)
-    return {"name": name}
-
-
-JOBS = {"docker_backup.create": create, "docker_backup.restore": restore, "docker_backup.remove": remove, "docker_stack.update": update}
+JOBS = {"docker_backup.create": create, "docker_backup.restore": restore, "docker_backup.remove": remove}
 
 
 # ---------------- 조회 ----------------

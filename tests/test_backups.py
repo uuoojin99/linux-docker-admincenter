@@ -1,4 +1,4 @@
-"""5-2단계: 백업·복원·업데이트·Compose 작성·문제 해결. 복사는 실제 tar 로 임시 폴더 안에서 한다."""
+"""5-2단계: 백업·복원·Compose 작성·문제 해결. 복사는 실제 tar 로 임시 폴더 안에서 한다."""
 import json
 import os
 import shutil
@@ -8,11 +8,10 @@ import unittest
 
 import _path  # noqa: F401
 from dac.core import i18n
+from dac.engine.engine_jobs import Progress
 from dac.engine import stack_backup as sb, stack_care, stack_jobs as sj
 from test_stacks import Base, ComposeHost
-from test_uploads import make
 
-TOKEN = "ab" * 16
 PORTS = 'services:\n  web:\n    image: "x:1"\n'
 
 
@@ -99,13 +98,6 @@ class Base2(Base):
 
     def state(self):
         return [s["state"] for s in self.call("docker_stack.list")["data"]]
-
-    def upload(self, files, token=TOKEN):
-        d = self.host.path(sj.UPLOADS)
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, token + ".zip"), "wb") as f:
-            f.write(make(files).getvalue())
-        return {"upload": token, "entry": None, "port": None}
 
 
 class BackupDeny(Base2):
@@ -212,7 +204,7 @@ class Backup(Base2):
         self.ready()
         self.backup()
         for _ in range(sb.KEEP_AUTO + 2):
-            self.assertEqual(self.job("docker_stack.update", name="my-db", source=None)["state"], "success")
+            sb.snapshot(self.host, Progress(lambda s: None, lambda ln: None), "my-db", "before_update")
         r = [x["reason"] for x in self.list()]
         self.assertEqual((r.count("manual"), r.count("before_update")), (1, sb.KEEP_AUTO))
 
@@ -233,71 +225,6 @@ class Backup(Base2):
         j = self.restore(b)
         self.assertEqual((j["code"], j["detail"].split(":")[0]), ("restore_undone", "up_failed"))
         self.assertEqual((self.tree()["a"][0], self.state()), ("2", ["running"]))
-
-
-class Update(Base2):
-    def test_failed_update_goes_back(self):
-        src = self.upload({"index.html": "처음"})
-        self.ready(name="my-db", template="site", port=18080, source=src)
-        page = os.path.join(self.host.path(sj.STACKS), "my-db", "site", "index.html")
-        self.assertFalse(os.path.exists(os.path.join(self.host.path(sj.UPLOADS), TOKEN + ".zip")))
-        self.put("a", "1")
-        src = self.upload({"index.html": "두 번째"})
-        real, n = self.host.run, []
-
-        def run(cmd, *a, **k):
-            if "up" in cmd:
-                n.append(1)
-                if len(n) == 1:
-                    self.put("a", "새 버전이 바꾼 데이터")
-                    return 1, "unhealthy"
-            return real(cmd, *a, **k)
-        self.host.run = run
-        j = self.job("docker_stack.update", name="my-db", source=src)
-        self.assertEqual(j["code"], "update_undone", j)
-        self.assertEqual((open(page).read(), self.tree()["a"][0], self.state()), ("처음", "1", ["running"]))
-        j = self.job("docker_stack.update", name="my-db", source=src)
-        self.assertEqual((j["state"], open(page).read()), ("success", "두 번째"), j)
-        self.job("docker_stack.update", name="my-db", source=None)
-        self.assertEqual(open(page).read(), "두 번째")   # 템플릿만 업데이트해도 내 파일은 그대로
-
-    def test_update_available(self):
-        self.ready()
-        self.assertFalse(self.call("docker_stack.list")["data"][0]["update"])
-        sj._save_meta(self.host, sj.load_meta(self.host, "my-db"), release="old")
-        self.assertTrue(self.call("docker_stack.list")["data"][0]["update"])
-        pw = self.password()
-        self.assertEqual(self.job("docker_stack.update", name="my-db", source=None)["state"], "success")
-        self.assertEqual((self.call("docker_stack.list")["data"][0]["update"], self.password()), (False, pw))
-
-    def test_app_upload(self):
-        src = {**self.upload({"requirements.txt": "", "web.py": "x"}), "entry": "web.py", "port": 5000}
-        for bad in ({"entry": None}, {"entry": "nope.py"}, {"port": None}):
-            self.assertEqual(self.create(template="app-python", port=18080, source={**src, **bad})["code"], "invalid_param", bad)
-        self.assertEqual(self.create(template="app-node", port=18080, source=src)["code"], "upload_bad")
-        self.ready(template="app-python", port=18080, source=src)
-        d = os.path.join(self.host.path(sj.STACKS), "my-db")
-        self.assertIn('CMD ["python", "-u", "web.py"]', open(d + "/app/Dockerfile").read())
-        self.assertIn("http://app:5000;", open(d + "/nginx.conf").read())
-        self.assertEqual(sorted(os.listdir(d + "/app/src")), ["requirements.txt", "web.py"])
-
-    def test_upload_file_is_not_trusted(self):
-        src = self.upload({"index.html": ""})
-        p = os.path.join(self.host.path(sj.UPLOADS), TOKEN + ".zip")
-        os.rename(p, p + ".real")
-        os.symlink(p + ".real", p)
-        self.assertNotEqual(self.create(template="site", source=src)["state"], "success")
-        os.unlink(p)
-        os.link(p + ".real", p)
-        self.assertEqual(self.create(template="site", source=src)["code"], "upload_missing")
-        os.unlink(p)
-        self.assertEqual(self.create(template="site", source=src)["code"], "upload_missing")
-        os.mkfifo(p)
-        self.assertEqual(self.create(template="site", source=src)["code"], "upload_missing")
-        os.unlink(p)
-        src = self.upload({"index.html": "", "../../x": ""})
-        self.assertEqual((lambda j: (j["code"], j["detail"]))(self.create(template="site", source=src)), ("upload_bad", "bad_path"))
-        self.assertEqual(self.state(), [])
 
 
 class Compose(Base2):
@@ -335,13 +262,30 @@ class Compose(Base2):
         self.assertNotIn("s3cr3t", json.dumps([self.journal.entries, j]))
         self.assertEqual(self.call("docker_stack.source", name="mine")["data"]["text"], PORTS + "# s3cr3t")
         s = self.call("docker_stack.list")["data"][0]
-        self.assertEqual((s["kind"], s["address"], s["has_data"], s["update"]), ("custom", "127.0.0.1:18080", True, False))
+        self.assertEqual((s["custom"], s["address"], s["has_data"]), (True, "127.0.0.1:18080", True))
         self.host.extra = {"pid": "host"}
         self.assertEqual(self.make(create=False, text="bad")["code"], "policy_denied")
         self.assertEqual((self.call("docker_stack.source", name="mine")["data"]["text"], self.state()), (PORTS + "# s3cr3t", ["running"]))
         self.host.extra = {}
+        self.host.data_dir = self.host.path("/var/lib/docker/volumes/mine_data/_data")
+        with open(self.host.data_dir + "/a", "w") as f:
+            f.write("1")
+        real, n = self.host.run, []
+
+        def run(cmd, *a, **k):
+            if "up" in cmd:
+                n.append(1)
+                if len(n) == 1:
+                    with open(self.host.data_dir + "/a", "w") as f:
+                        f.write("새 버전이 바꾼 데이터")
+                    return 1, "unhealthy"
+            return real(cmd, *a, **k)
+        self.host.run = run
+        self.assertEqual(self.make(create=False, text=PORTS)["code"], "update_undone")   # 켜지지 않으면 설정과 데이터를 되돌린다
+        self.assertEqual((self.call("docker_stack.source", name="mine")["data"]["text"], open(self.host.data_dir + "/a").read(), self.state()), (PORTS + "# s3cr3t", "1", ["running"]))
+        self.host.run = real
         self.assertEqual(self.make(create=False, text=PORTS)["state"], "success")
-        self.assertEqual([b["reason"] for b in self.list()], ["before_update"])
+        self.assertEqual({b["reason"] for b in self.list()}, {"before_update"})
 
 
 class Care(Base2):

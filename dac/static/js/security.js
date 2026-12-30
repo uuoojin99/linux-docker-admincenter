@@ -19,7 +19,7 @@
   function card(c) {
     const main = c.findings.filter((f) => f.level !== "low"), low = c.findings.filter((f) => f.level === "low"), high = main.some((f) => f.level === "high");
     return el("section", { class: `card spaced${high ? " notice alert-on" : ""}` }, el("h2", {}, c.name, " ", c.running ? null : chip(t("security.stopped"), "muted-chip")), main.length ? list(main) : null, lows(low),
-      high ? el("div", { class: "toolbar spaced-top" }, el("a", { class: "btn primary", href: "/create" }, t("security.remake")), c.running ? stop(c) : null) : null);
+      high ? el("div", { class: "toolbar spaced-top" }, el("a", { class: "btn primary", href: "/compose" }, t("security.remake")), c.running ? stop(c) : null) : null);
   }
   async function load() {
     const d = (await getJSON("/api/security")).data, n = d.counts;

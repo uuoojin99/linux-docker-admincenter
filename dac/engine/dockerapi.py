@@ -236,27 +236,6 @@ class Docker:
         finally:
             conn.close()
 
-    def save(self, ref, out, limit):
-        """이미지를 파일로 내보낸다 (docker save). limit 바이트를 넘으면 그만둔다."""
-        conn = self._conn(timeout=300)
-        try:
-            conn.request("GET", self._path(f"/images/{urllib.parse.quote(ref, safe=':')}/get"), headers={"Host": "docker"})
-            resp = conn.getresponse()
-            if resp.status >= 400:
-                raise DockerError(resp.status, _message(resp.read()))
-            while True:
-                part = resp.read(2 ** 20)
-                if not part:
-                    return
-                limit -= len(part)
-                if limit < 0:
-                    raise DockerError(0, "image too large")
-                out.write(part)
-        except http.client.HTTPException as e:
-            raise DockerUnavailable(e) from None
-        finally:
-            conn.close()
-
     def inspect(self, ref):
         return self.request("GET", f"/containers/{urllib.parse.quote(ref, safe='')}/json")
 

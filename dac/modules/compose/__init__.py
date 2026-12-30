@@ -11,6 +11,12 @@ def page():
     return render_template("modules/compose.html", active_module="compose")
 
 
+@bp.get("/api/compose/options")
+def api_options():
+    """화면이 기본값을 정하는 데 필요한 것 (쓰고 있는 이름·포트, 이 서버의 주소)"""
+    return ops.done(ops.query("docker_stack.options"))
+
+
 @bp.post("/api/compose")
 def api_save():
     body = ops.json_body()

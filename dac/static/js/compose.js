@@ -7,7 +7,7 @@
   async function start() {
     const s = (await getJSON("/api/services")).data;
     if (s.state !== "ready") { location.href = "/"; return; }
-    const lan = (await getJSON("/api/create")).data.lan_ip;
+    const lan = (await getJSON("/api/compose/options")).data.lan_ip;
     const edit = takeParam("edit");
     const old = edit ? (await send(`/api/stacks/${encodeURIComponent(edit.value)}/source`, "POST", {})).data : null;
     const name = el("input", { type: "text", id: "c-name", maxlength: "40", autocomplete: "off", spellcheck: "false" });

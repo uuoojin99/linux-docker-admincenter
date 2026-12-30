@@ -34,7 +34,7 @@ if [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then die "포트는 1024~65535
 [ "$(id -u)" = 0 ] || die "root 권한이 필요합니다: sudo sh deploy/install.sh"
 [ "$SRC" != "$APP" ] || die "내려받은 저장소 폴더에서 실행하세요 ($APP 자신을 덮어쓸 수 없음)"
 for f in app.py dac/web.py broker/server.py deploy/dac deploy/uninstall.sh deploy/dac-web.service deploy/dac-broker.service \
-        deploy/dac-job.service deploy/dac-job.path deploy/dac-schedule.service deploy/dac-schedule.timer templates_catalog/site/compose.yaml; do
+        deploy/dac-job.service deploy/dac-job.path deploy/dac-schedule.service deploy/dac-schedule.timer; do
     [ -f "$SRC/$f" ] || die "저장소 파일이 없습니다: $f"
 done
 if systemctl is-active -q dac-job.service || [ "$(systemctl show -p ActiveState --value dac-job.service 2>/dev/null)" = activating ]; then
@@ -60,9 +60,6 @@ if ! id "$ACCOUNT" >/dev/null 2>&1; then
     useradd --system --user-group --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin \
         --comment "Docker Admin Center" "$ACCOUNT"
 fi
-# 이미지 취약점 검사기를 실행하는 계정. DAC 의 데이터와 도커에 접근할 수 없다
-id dac-scan >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin \
-    --comment "Docker Admin Center (scanner)" dac-scan
 [ "$(id -u "$ACCOUNT")" != 0 ] || die "$ACCOUNT 계정이 root 입니다"
 for g in docker sudo lxd; do
     if id -nG "$ACCOUNT" | tr ' ' '\n' | grep -qx "$g"; then
@@ -74,12 +71,12 @@ echo "== 3) 코드와 데이터"
 NEW="$APP.new"
 rm -rf "$NEW"
 install -d -o root -g root -m 0755 "$NEW"
-cp -r "$SRC/app.py" "$SRC/dac" "$SRC/broker" "$SRC/deploy" "$SRC/templates_catalog" "$SRC/LICENSE" "$SRC/NOTICE" "$NEW/"
+cp -r "$SRC/app.py" "$SRC/dac" "$SRC/broker" "$SRC/deploy" "$SRC/LICENSE" "$SRC/NOTICE" "$NEW/"
 find "$NEW" -name __pycache__ -type d -prune -exec rm -rf {} +
 chown -R root:root "$NEW"
 find "$NEW" -type d -exec chmod 0755 {} +
 find "$NEW" -type f -exec chmod 0644 {} +
-/usr/bin/python3 -m compileall -q "$NEW/app.py" "$NEW/dac" "$NEW/broker" >/dev/null   # 템플릿 안의 .py 는 사용자의 서비스에 들어가는 파일이라 건드리지 않는다
+/usr/bin/python3 -m compileall -q "$NEW/app.py" "$NEW/dac" "$NEW/broker" >/dev/null
 rm -rf "$APP.old"
 [ ! -d "$APP" ] || mv "$APP" "$APP.old"
 mv "$NEW" "$APP"
@@ -110,6 +107,11 @@ until [ -S /run/dac/broker.sock ] && ss -ltn | grep -q "127.0.0.1:$PORT "; do
     sleep 0.5
 done
 rm -rf "$APP.old"
+if [ -d /var/lib/dac-scan ]; then   # 0.9 에 있던 이미지 취약점 검사의 프로그램과 자료
+    echo "   더 쓰지 않는 취약점 검사 자료를 지웁니다: /var/lib/dac-scan ($(du -sh /var/lib/dac-scan | cut -f1))"
+    rm -rf /var/lib/dac-scan
+fi
+if id dac-scan >/dev/null 2>&1; then userdel dac-scan; fi
 
 echo "== 5) 관리자 계정"
 if [ ! -s "$DATA/admins.json" ]; then

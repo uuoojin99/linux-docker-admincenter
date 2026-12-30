@@ -54,7 +54,7 @@
     const d = (await getJSON("/api/backups")).data;
     const names = [...new Set([...d.stacks.map((s) => s.name), ...d.backups.map((b) => b.name)])];
     box.replaceChildren(...(names.length ? names.map((n) => card(n, d.stacks.find((s) => s.name === n), d.backups.filter((b) => b.name === n), d.schedules.find((s) => s.name === n)))
-      : [el("section", { class: "card" }, el("p", {}, t("backup.empty")), el("a", { class: "btn primary", href: "/create" }, t("module.create.name")))]));
+      : [el("section", { class: "card" }, el("p", {}, t("backup.empty")), el("a", { class: "btn primary", href: "/compose" }, t("module.compose.name")))]));
   }
   document.getElementById("refresh").addEventListener("click", () => load().catch(showError));
   load().catch(showError);

@@ -1,10 +1,11 @@
-"""서비스(스택) 만들기·시작·중지·삭제. 만들기 등은 root 실행기 안에서, 조회는 중개 서비스에서 실행한다. 표준 라이브러리만 사용.
+"""묶음(compose 프로젝트) 만들기·고치기·시작·중지·삭제. 바꾸는 일은 root 실행기 안에서, 조회는 중개 서비스에서 실행한다. 표준 라이브러리만 사용.
 
 만드는 순서 (보안 규칙 7):
-  템플릿을 /srv/dac/stacks/<이름> 에 복사 → dac 권한으로 `docker compose config` → 정책 검사
+  원문을 /srv/dac/stacks/<이름>/compose.yaml 에 저장 → dac 권한으로 `docker compose config` → 정책 검사
   → /var/lib/dac-broker/stacks/<이름>/compose.json (root 전용) 에 저장 → 저장한 결과로 실행
 
-비밀번호는 <이름>/secrets/ (root 전용 폴더) 의 파일로만 넘긴다. 명령행, 환경변수, 기록에 넣지 않는다.
+예전에 템플릿으로 만든 묶음(meta 의 template 이 custom 이 아님)도 그대로 시작·중지·백업·삭제한다.
+그런 묶음의 compose.yaml 은 BIND_IP, PORT, DOMAIN 을 환경변수로 받고, 비밀번호는 <이름>/secrets/ (root 전용 폴더) 의 파일에 있다.
 """
 import contextlib
 import ipaddress
@@ -12,13 +13,10 @@ import json
 import os
 import pwd
 import re
-import secrets
 import shutil
-import stat
-import string
 import time
 
-from . import catalog, policy, uploads
+from . import policy
 from .dockerapi import DockerError
 from .engine_jobs import _need_space, _write
 from .jobs import JobError
@@ -26,8 +24,9 @@ from .params import STACK_RE, ActionError, only, text
 
 STACKS = "/srv/dac/stacks"
 STATE = "/var/lib/dac-broker/stacks"
-UPLOADS = "/var/lib/dac/uploads"
-CUSTOM = "custom"   # Compose 를 직접 쓴 서비스
+CUSTOM = "custom"
+LEGACY_SCHEME = {"site": "http", "site-https": "https", "blog": "http", "app": "http", "app-python": "http", "app-node": "http", "app-java": "http", "app-scale": "http"}
+LEGACY_LOGIN = {"db-postgres": {"user": "app", "database": "app"}, "db-mysql": {"user": "app", "database": "app"}, "db-redis": {"user": None, "database": None}}
 MAX_COMPOSE = 64 * 1024
 COMPOSE = ["/usr/bin/docker", "compose"]
 RENDER_USER = "dac"
@@ -45,29 +44,7 @@ def _name(v):
     return isinstance(v, str) and len(v) <= MAX_NAME and STACK_RE.fullmatch(v) is not None
 
 
-def _is_template(v):
-    try:
-        catalog.load(v)
-        return True
-    except KeyError:
-        return False
-
-
-def _port(v):
-    return v is None or isinstance(v, int) and not isinstance(v, bool) and 1024 <= v <= 65535
-
-
-def _source(v):
-    """올린 내용: 웹이 저장한 파일의 이름표, 실행할 파일, 앱이 여는 번호"""
-    return v is None or (isinstance(v, dict) and set(v) == {"upload", "entry", "port"} and isinstance(v["upload"], str) and uploads.TOKEN_RE.fullmatch(v["upload"]) is not None
-                         and (v["entry"] is None or isinstance(v["entry"], str) and uploads.ENTRY_RE.fullmatch(v["entry"]) is not None)
-                         and (v["port"] is None or isinstance(v["port"], int) and not isinstance(v["port"], bool) and 1 <= v["port"] <= 65535))
-
-
 SPEC = {
-    "docker_stack.create": {"name": _name, "template": _is_template, "exposure": lambda v: isinstance(v, str) and v in policy.EXPOSURES, "port": _port,
-                            "domain": lambda v: v is None or isinstance(v, str) and DOMAIN_RE.fullmatch(v) is not None,
-                            "source": _source},
     "docker_stack.compose": {"name": _name, "text": lambda v: isinstance(v, str) and 0 < len(v) <= MAX_COMPOSE and "\0" not in v,
                              "exposure": lambda v: isinstance(v, str) and v in policy.EXPOSURES, "create": lambda v: isinstance(v, bool)},
     "docker_stack.start": {"name": _name},
@@ -157,12 +134,9 @@ def _active(host, name):
     return meta
 
 
-def template(host, meta):
-    """템플릿 정보. 직접 쓴 서비스는 저장한 설정에서 만든다."""
-    if meta["template"] != CUSTOM:
-        return catalog.load(meta["template"])
-    cfg = load_cfg(host, meta["name"]) or {}
-    return {"id": CUSTOM, "kind": CUSTOM, "scheme": None, "volumes": sorted(cfg.get("volumes") or {}), "secrets": []}
+def login_of(host, meta):
+    """예전 템플릿으로 만든 데이터베이스의 접속 계정. 없으면 None."""
+    return LEGACY_LOGIN.get(meta["template"])
 
 
 def load_cfg(host, name):
@@ -189,39 +163,6 @@ def _bind_ip(host, exposure):
 
 
 # ---------------- 작업 (실행기 안에서) ----------------
-def create(host, params, p):
-    name, tid = params["name"], params["template"]
-    tpl = catalog.load(tid)
-    exposure, domain = params["exposure"], params["domain"]
-    if exposure not in tpl["exposures"] or bool(tpl.get("domain")) != bool(domain):
-        raise JobError("invalid_param", "exposure" if exposure not in tpl["exposures"] else "domain")
-    fixed = "extra_ports" in tpl
-    if fixed and params["port"] is not None:
-        raise JobError("invalid_param", "port")
-    port = tpl["port"] if fixed else params["port"] or tpl["port"]
-    source = params["source"]
-    if source and not tpl.get("upload") or not source and tpl.get("upload_required"):
-        raise JobError("invalid_param", "source")
-
-    _claim(host, name, tid, tpl["volumes"], (port, *tpl.get("extra_ports", [])))
-    ip = _bind_ip(host, exposure)
-    _need_space(host)
-    p.step("prepare")
-    meta = {"name": name, "template": tid, "exposure": exposure, "port": port, "domain": domain, "ip": ip, "created": time.time()}
-    with _opened(host, source, tpl) as up:
-        meta.update(app_info(up, source, tpl))
-        _save_meta(host, meta, status="creating")
-        with _cleanup(host, p, meta):
-            copy_files(host, meta, tpl, up)
-            _make_secrets(host, name, tpl["secrets"])
-            p.step("check")
-            save(host, name, render(host, meta), exposure)
-            launch(host, p, name)
-    _save_meta(host, meta, status="ready", release=catalog.release(tid))
-    drop_upload(host, source)
-    return {"name": name}
-
-
 def _claim(host, name, tid, volumes, ports):
     """이 이름과 포트를 써도 되는가. 지웠거나 만들다 실패한 같은 종류의 서비스만 저장 데이터와 비밀번호를 이어서 쓴다."""
     old = load_meta(host, name)
@@ -265,63 +206,6 @@ def launch(host, p, name, only_missing=False):
     _up(host, p, name)
 
 
-# ---------------- 올린 내용 ----------------
-@contextlib.contextmanager
-def _opened(host, source, tpl):
-    """웹이 저장한 zip 을 연다. 웹의 폴더는 믿지 않으므로 링크와 주인을 확인하고, 내용도 여기서 다시 검사한다."""
-    if not source:
-        yield None
-        return
-    try:
-        d = os.open(host.path(UPLOADS), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except OSError:
-        raise JobError("upload_missing") from None
-    try:
-        fd = os.open(source["upload"] + ".zip", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
-        with os.fdopen(fd, "rb") as f:
-            st, owner = os.fstat(fd), os.fstat(d).st_uid
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != owner:
-                raise JobError("upload_missing")
-            up = uploads.Upload(f)
-            if up.info["kind"] != tpl["upload"]:
-                raise JobError("upload_bad", "kind")
-            yield up
-    except uploads.UploadError as e:
-        raise JobError("upload_bad", e.code) from None
-    except FileNotFoundError as e:
-        if e.filename == source["upload"] + ".zip":
-            raise JobError("upload_missing") from None
-        raise
-    finally:
-        os.close(d)
-
-
-def drop_upload(host, source):
-    if source:
-        with contextlib.suppress(OSError):
-            os.unlink(os.path.join(host.path(UPLOADS), source["upload"] + ".zip"))
-
-
-def app_info(up, source, tpl):
-    """메타에 남길 앱 정보. 실행할 파일은 올린 파일 안에 있는 것만 받는다."""
-    if not up:
-        return {}
-    if tpl["upload"] in ("static", "java"):
-        return {"uploaded": True}
-    entry = source["entry"]
-    if entry is None and not up.info["start"] or entry is not None and entry not in up.info["entries"]:
-        raise JobError("invalid_param", "entry")
-    if source["port"] is None:
-        raise JobError("invalid_param", "port")
-    return {"uploaded": True, "entry": entry, "app_port": source["port"]}
-
-
-def _cmd(meta, tpl):
-    if meta.get("entry") is None:
-        return ["npm", "start"]
-    return ["python", "-u", meta["entry"]] if tpl["upload"] == "python" else ["node", meta["entry"]]
-
-
 def _check_volumes(host, name, keys, again):
     """같은 이름의 저장 데이터가 이미 있으면, 이 서비스가 만든 보통 볼륨일 때만 이어서 쓴다."""
     for key in keys:
@@ -336,46 +220,10 @@ def _check_volumes(host, name, keys, again):
             raise JobError("data_left", vol)
 
 
-def copy_files(host, meta, tpl, up=None):
-    """템플릿 파일을 쓴다. 올린 내용(up)이 있으면 내용 폴더를 통째로 바꾸고, 전에 올린 내용은 덮어쓰지 않는다."""
-    dst, content = _stack_dir(host, meta["name"]), tpl.get("content")
-    _mkdir(dst)
-    for rel, body in catalog.files(tpl["id"]):
-        if meta.get("uploaded") and rel.startswith(content + "/"):
-            continue
-        if meta.get("app_port"):
-            body = body.replace("@APP_PORT@", str(meta["app_port"])).replace("@CMD@", json.dumps(_cmd(meta, tpl)))
-        _mkdir(dst, os.path.dirname(rel))
-        _write(os.path.join(dst, rel), body, 0o644)
-    if up:
-        new = os.path.join(host.path(STACKS), ".new-" + meta["name"])   # 서비스 이름은 . 으로 시작할 수 없다
-        shutil.rmtree(new, ignore_errors=True)
-        try:
-            up.extract(new)
-            old = os.path.join(dst, content)
-            shutil.rmtree(old, ignore_errors=True)
-            _mkdir(dst, os.path.dirname(content))
-            os.rename(new, old)
-        finally:
-            shutil.rmtree(new, ignore_errors=True)
-
-
 def _mkdir(base, rel=""):
     for part in [base, *(os.path.join(base, *rel.split("/")[:i + 1]) for i in range(rel.count("/") + 1 if rel else 0))]:
         os.makedirs(part, mode=0o755, exist_ok=True)
         os.chmod(part, 0o755)
-
-
-def _make_secrets(host, name, keys):
-    d = os.path.join(_stack_dir(host, name), "secrets")
-    if not keys:
-        return
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    os.chmod(d, 0o700)   # 서버의 다른 계정은 폴더에 들어올 수 없다. 파일은 컨테이너 안의 일반 계정도 읽어야 해서 0444
-    chars = string.ascii_letters + string.digits
-    for k in keys:
-        if not os.path.exists(os.path.join(d, k)):
-            _write(os.path.join(d, k), "".join(secrets.choice(chars) for _ in range(24)), 0o444)
 
 
 def render(host, meta):
@@ -487,7 +335,7 @@ def remove(host, params, p):
 
 
 def compose(host, params, p):
-    """Compose 를 직접 쓴 서비스를 만들거나 고친다. 템플릿과 똑같이 정책을 검사하고 저장한 결과로 실행한다."""
+    """Compose 원문으로 묶음을 만들거나 고친다. 정책을 검사하고 저장한 결과로 실행한다."""
     from . import stack_backup   # 고치기 전 상태로 되돌리는 데 쓴다
     name, exposure = params["name"], params["exposure"]
     if hides_files(params["text"]):
@@ -560,13 +408,13 @@ def _write_compose(path, body):
         os.chmod(path, 0o640)
 
 
-JOBS = {"docker_stack.create": create, "docker_stack.compose": compose, "docker_stack.start": start, "docker_stack.stop": stop, "docker_stack.restart": restart,
+JOBS = {"docker_stack.compose": compose, "docker_stack.start": start, "docker_stack.stop": stop, "docker_stack.restart": restart,
         "docker_stack.remove": remove}
 
 
 # ---------------- 조회 (중개 서비스에서) ----------------
 def address(meta):
-    scheme = catalog.load(meta["template"])["scheme"] if meta["template"] != CUSTOM else None
+    scheme = LEGACY_SCHEME.get(meta["template"])
     if not meta["port"]:
         return None
     if meta["domain"]:
@@ -589,10 +437,8 @@ def stack_list(ctx, p):
         text_ = " ".join(c.get("Status") or "" for c in up)
         state = m["status"] if m["status"] != "ready" else "stopped" if not up else "partial" if len(up) < _count(ctx.host, m["name"]) \
             else "unhealthy" if "(unhealthy)" in text_ else "starting" if "(health: starting)" in text_ else "running"
-        tpl = template(ctx.host, m)
-        rows.append({**{k: m[k] for k in ("name", "template", "exposure", "created", "port")}, "kind": tpl["kind"], "state": state, "address": address(m),
-                     "web": bool(tpl["scheme"]), "login": tpl.get("login"), "has_data": bool(tpl["volumes"]), "upload": tpl.get("upload"),
-                     "update": m["status"] == "ready" and tpl["id"] != CUSTOM and m.get("release") != catalog.release(tpl["id"])})
+        rows.append({**{k: m[k] for k in ("name", "template", "exposure", "created", "port")}, "custom": m["template"] == CUSTOM, "state": state, "address": address(m),
+                     "web": m["template"] in LEGACY_SCHEME, "login": login_of(ctx.host, m), "has_data": bool((load_cfg(ctx.host, m["name"]) or {}).get("volumes"))})
     return {"data": rows, "commands": ["docker compose ls"]}
 
 
@@ -621,7 +467,7 @@ def stack_secret(ctx, p):
     only(p, ["name"])
     name = text(p, "name", STACK_RE)
     meta = load_meta(ctx.host, name)
-    login = meta and meta["status"] != "removed" and template(ctx.host, meta).get("login")
+    login = meta and meta["status"] != "removed" and login_of(ctx.host, meta)
     if not login:
         raise ActionError("stack_not_found", name)
     try:

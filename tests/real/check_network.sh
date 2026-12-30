@@ -5,7 +5,7 @@
 [ "$(id -u)" = 0 ] || { echo "sudo 로 실행하세요"; exit 1; }
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 cd "$(dirname "$0")/../.." || exit 1
-IMG=$(sed -n 's/^ *image: \(redis:.*\)$/\1/p' templates_catalog/db-redis/compose.yaml)
+IMG=redis:8-alpine
 NS=$(sed -n 's/^nameserver \([0-9.]*\)$/\1/p' /run/systemd/resolve/resolv.conf | head -1)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 try() {   # 이름, 도커 옵션, 컨테이너 안에서 할 일. 끝나면 컨테이너는 바로 지워진다

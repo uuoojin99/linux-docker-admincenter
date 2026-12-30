@@ -2,6 +2,7 @@
 
 지금 계정으로 127.0.0.1 의 빈 포트에 진짜 sshd 를 띄운다. 도커는 가짜이고 서버의 ssh 설정은 건드리지 않는다.
 """
+import contextlib
 import json
 import os
 import signal
@@ -192,7 +193,8 @@ class Works(Base):
         st = self.t.stream(LOGS, {"container": "web1"})
         self.lines(st, 3)
         for p, _ in self.node.children():
-            os.kill(p, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):   # 앞의 것이 죽으며 함께 끝남
+                os.kill(p, signal.SIGKILL)
         self.assertEqual(list(st.events())[-1]["code"], "node_unreachable")
         st.close()
 

@@ -1,20 +1,17 @@
 """실제 도커에서 보안 점검을 확인한다. 자동 시험에는 들어가지 않는다. DAC 를 설치한 서버에서 실행한다.
 
-    sudo python3 tests/real/verify_security.py           설정 점검 (몇 초)
-    sudo python3 tests/real/verify_security.py --scan    + 이미지 취약점 검사 (처음에는 자료 4GB 를 받느라 몇 분)
+    sudo python3 tests/real/verify_security.py    (몇 초)
 
 취약한 컨테이너는 만들기만 하고 켜지 않는다. 이름은 dacverify- 로 시작하고 끝나면 지운다.
 """
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from dac.engine import catalog, engine_jobs, security, vulnscan  # noqa: E402
+from dac.engine import security  # noqa: E402
 from dac.engine.actions import Context  # noqa: E402
 from dac.engine.dockerapi import Docker, DockerError  # noqa: E402
 from dac.engine.hostinfo import Host  # noqa: E402
-from dac.engine.jobs import JobError  # noqa: E402
 
 WEAK = {
     "privileged": ({"Privileged": True}, "privileged"),
@@ -39,8 +36,7 @@ def main():
     docker = Docker()
     host = Host(docker=docker)
     ctx = Context(docker, {}, host=host)
-    image = next(ln.split("image:")[1].strip() for t, body in catalog.files("db-redis") if t == "compose.yaml" for ln in body.splitlines() if "image:" in ln)
-    progress = engine_jobs.Progress(lambda s: print(f"  단계: {s}", flush=True), lambda ln: print(f"    {ln[:160]}", flush=True))
+    image = "redis:8-alpine"
     made, bad = [], []
 
     def report(what, ok):
@@ -51,8 +47,7 @@ def main():
         try:
             docker.image(image)
         except DockerError:
-            repo, _, digest = image.partition("@")
-            for _ in docker.pull(f"{repo.rsplit(':', 1)[0]}@{digest}", ""):
+            for _ in docker.pull(*image.split(":")):
                 pass
         for name, hc in [*((n, h) for n, (h, _c) in WEAK.items()), ("safe", SAFE)]:
             made.append(docker.container_create(f"dacverify-weak-{name}", {"Image": image, "User": "999", "HostConfig": hc, "ExposedPorts": {"5432/tcp": {}}})["Id"])
@@ -61,16 +56,6 @@ def main():
         for name, (_h, code) in WEAK.items():
             report(f"취약한 컨테이너를 찾음: {name} ({code})", code in found.get(f"dacverify-weak-{name}", ()))
         report("안전한 컨테이너는 위험이 없음", found.get("dacverify-weak-safe") == set())
-        if "--scan" in sys.argv[1:]:
-            iid = next(c["ImageID"] for c in docker.containers() if c["Id"] == made[-1])
-            t0 = time.time()
-            try:
-                vulnscan.scan(host, {"image": iid}, progress)
-                r = vulnscan.result(ctx, {"image": iid})["data"]
-                report(f"취약점 검사가 끝남 ({time.time() - t0:.0f}초, {r['counts']})", True)
-            except JobError as e:
-                report(f"취약점 검사: {e.code} {e.detail or ''}", False)
-            report("검사한 이미지 파일을 지움", not os.path.exists(vulnscan.HOME + "/work/image.tar"))
     finally:
         for i in made:
             docker.container_delete(i)

@@ -11,10 +11,10 @@ from __future__ import annotations
 import importlib
 from datetime import timedelta
 
-from flask import Flask, Request, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from dac.core import admins, auth, i18n, ops, sessions, uploads
+from dac.core import admins, auth, i18n, ops, sessions
 from dac.core.config import VERSION, secret_key
 from dac.core.target import BrokerError
 from dac.modules.registry import BY_ID, MODULES
@@ -23,16 +23,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
 
-class DacRequest(Request):
-    @property
-    def max_content_length(self):
-        """파일 올리기만 크게 받는다."""
-        return uploads.LIMIT if self.path == uploads.PATH else super().max_content_length
-
-
 def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
-    app.request_class = DacRequest
     app.config.update(
         SECRET_KEY=secret_key(),
         SESSION_COOKIE_HTTPONLY=True,

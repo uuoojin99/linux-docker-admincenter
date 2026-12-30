@@ -110,7 +110,7 @@
     const stacks = [...new Set(data.containers.map((c) => c.stack).filter(Boolean))].sort();
     const alone = data.containers.filter((c) => !c.stack);
     maps.replaceChildren(...(data.containers.length ? [...stacks.map((s) => draw(s, data.containers.filter((c) => c.stack === s))), ...(alone.length ? [draw("", alone)] : [])]
-      : [el("section", { class: "card" }, el("p", {}, t("topology.empty")), el("a", { class: "btn primary", href: "/create" }, t("module.create.name")))]));
+      : [el("section", { class: "card" }, el("p", {}, t("topology.empty")), el("a", { class: "btn primary", href: "/compose" }, t("module.compose.name")))]));
     if (data.hidden) maps.append(el("p", { class: "muted" }, t("topology.hidden", { n: data.hidden })));
     maps.querySelectorAll(".topo-wrap").forEach((x, i) => { x.scrollLeft = scroll[i] || 0; });
     maps.querySelectorAll("details").forEach((x, i) => { x.open = !!opened[i]; });

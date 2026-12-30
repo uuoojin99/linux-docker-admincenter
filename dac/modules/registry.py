@@ -18,7 +18,6 @@ class Module:
 
 MODULES: tuple[Module, ...] = (
     Module("services", "server", "/", "home"),
-    Module("create", "plus", "/create", "home"),
     Module("backups", "save", "/backups", "file"),
     Module("problems", "check-shield", "/problems", "tool"),
     Module("monitor", "cpu", "/monitor", "home"),
