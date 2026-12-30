@@ -2,13 +2,15 @@
 // 첫 화면: 서버마다 컨테이너 상자를 늘어놓고, 누르면 오른쪽에서 상세를 연다. 4초마다 새로 읽는다.
 // 서버마다 따로 읽으므로 한 서버가 느리거나 끊겨도 나머지는 그대로다.
 (() => {
-  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox } = window.DAC;
+  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox, on } = window.DAC;
   const $ = (id) => document.getElementById(id);
   const bar = $("bar"), area = $("servers"), panel = $("panel"), layout = panel.parentElement;
   const EVERY = 4000, NO_LINK = ["bridge", "host", "none"], UP = ["running", "paused", "restarting"];
   const servers = [];   // {id, name, data, seen, lost, busy: Map(이름 → 문구), loading}
   const ui = { q: "", srv: "", st: "", lines: false, sel: null, hover: null, folded: new Set() };   // sel: {srv, kind: "box" | "stack", name, tab}
-  const u = (path, s) => `${path}${path.includes("?") ? "&" : "?"}server=${encodeURIComponent(s.id)}`;
+  const u = (path, s) => on(path, s.id);
+  const fixed = (s) => s.lost || !!s.data?.view;   // 끊겼거나 보기만 되는 서버
+  const track = (s, at, r) => watchJob(at, { ...r.data, server: s.id });
   const keyOf = (s, name) => `${s.id}/${name}`;
   const find = (key) => { for (const s of servers) for (const c of s.data?.containers || []) if (keyOf(s, c.name) === key) return [s, c]; return null; };
   const stackOf = (s, name) => (s.data?.stacks || []).find((x) => x.name === name);
@@ -68,34 +70,35 @@
     const title = el("button", { type: "button", class: "grp-n", "data-stack": keyOf(s, name) }, name, " ", el("small", { class: "muted" }, String(all.length)), bad ? el("span", { class: "c-msg warn" }, ` ! ${t(`problem.${bad}`)}`) : null);
     title.addEventListener("click", () => open(s, "stack", name));
     const op = up ? "stop" : "start";
-    const b = s.lost || !all.length ? null : button(t(up ? "box.stop_all" : "box.start_all"), () => powerAll(s, name, op));
+    const b = fixed(s) || !all.length ? null : button(t(up ? "box.stop_all" : "box.start_all"), () => powerAll(s, name, op));
     if (b && all.some((c) => s.busy.has(c.name))) b.disabled = true;
     return el("div", { class: "grp", role: "group", "aria-label": t("box.group", { name }) }, el("div", { class: "grp-h" }, el("span", { class: "grp-t" }, fold, title), b), f || !cs.length ? null : el("div", { class: "cards" }, cs.map((c) => box(s, c))));
   }
   const TIER = { web: 0, app: 1, db: 2 };
   function section(s) {
-    if (!s.data) return s.lost ? el("section", { class: "srv" }, el("div", { class: "srv-h" }, el("h2", {}, s.name), el("span", { class: "lost-t" }, `✕ ${t("box.lost_first")}`), button(t("box.reconnect"), () => load(s)))) : null;
+    if (!s.data) return s.lost ? el("section", { class: "srv" }, el("div", { class: "srv-h" }, el("h2", {}, s.name), el("span", { class: "lost-t" }, `✕ ${s.why || t("box.lost_first")}`), button(t("box.reconnect"), () => load(s)))) : null;
     if (s.data.state !== "ready") return el("section", { class: "srv" }, el("div", { class: "srv-h" }, el("h2", {}, s.name)), notice(s));
     const all = s.data.containers, cs = all.filter((c) => shown(s, c)), names = new Set(cs.filter((c) => c.stack && !solo(s, c)).map((c) => c.stack));
     for (const x of s.data.stacks) if (!membersOf(s, x.name).length && (!ui.q || x.name.includes(ui.q.toLowerCase())) && ui.st !== "run" && (!ui.srv || ui.srv === s.id)) names.add(x.name);   // 컨테이너가 없어진 묶음
     if (!cs.length && !names.size && (ui.q || ui.st)) return null;
     const h = s.data.host, run = all.filter((c) => c.state === "running").length, loose = cs.filter((c) => !c.stack || solo(s, c));
     const num = (label, value) => el("span", { class: "srv-m" }, `${label} `, el("b", { class: "n" }, value));
-    const head = el("div", { class: "srv-h" }, el("h2", {}, s.name),
-      ...(s.lost ? [el("span", { class: "lost-t" }, `✕ ${t("box.lost", { time: fmtTime(s.seen / 1000) })}`), button(t("box.reconnect"), () => load(s))]
+    const head = el("div", { class: "srv-h" }, el("h2", {}, s.name), s.data.view && !s.lost ? el("a", { class: "c-msg warn", href: "/nodes" }, `! ${t(`node.view.${s.data.view}`)}`) : null,
+      ...(s.lost ? [el("span", { class: "lost-t" }, `✕ ${s.why || ""} ${t("box.lost", { time: fmtTime(s.seen / 1000) })}`), button(t("box.reconnect"), () => load(s))]
         : [num("CPU", pct(h.cpu)), num(t("monitor.mem"), h.mem == null ? "-" : `${fmt.bytes(h.mem)} / ${fmt.bytes(h.mem_total)}`), num(t("monitor.disk"), pct(h.disk)), el("span", { class: "muted" }, t("box.counts", { run, stop: all.length - run })),
-          ...h.warnings.map((w) => el("a", { class: "c-msg warn", href: w === "disk_low" ? "/cleanup" : "/servers" }, `! ${t(`problem.${w}`)}`))]));
-    if (!all.length && !names.size) return el("section", { class: "srv" }, head, el("div", { class: "card" }, el("h2", {}, t("box.empty")), el("p", {}, t("box.empty_body")), makeLink(s)));
+          ...h.warnings.map((w) => el("a", { class: "c-msg warn", href: `${w === "disk_low" ? "/cleanup" : "/servers"}${s.id === "local" ? "" : `?server=${s.id}`}` }, `! ${t(`problem.${w}`)}`))]));
+    if (!all.length && !names.size) return el("section", { class: "srv" }, head, el("div", { class: "card" }, el("h2", {}, t("box.empty")), el("p", {}, t("box.empty_body")), fixed(s) ? null : makeLink(s)));
     return el("section", { class: `srv${s.lost ? " lost" : ""}` }, head, el("div", { class: "area" }, svg("svg", { class: "wires", "aria-hidden": "true" }),
       [...names].sort().map((n) => group(s, n, cs.filter((c) => c.stack === n).sort((a, b) => TIER[a.tier] - TIER[b.tier] || a.name.localeCompare(b.name, undefined, { numeric: true })))),
       loose.length ? el("div", { class: "cards loose" }, loose.map((c) => box(s, c))) : null), s.data.hidden ? el("p", { class: "muted" }, t("box.hidden", { n: s.data.hidden })) : null);
   }
-  const makeLink = (s = null) => button(`+ ${t("box.make")}`, () => { const at = s || servers.find((x) => x.data?.state === "ready" && !x.lost); if (at) open(at, "new", ""); }, "primary");
+  const ready = (s) => s.data?.state === "ready" && !fixed(s);
+  const makeLink = (s = null) => button(`+ ${t("box.make")}`, () => { const can = servers.filter(ready), at = s || can.find((x) => x.id === ui.srv) || can[0]; if (at) open(at, "new", ""); }, "primary");
 
   // 상자의 구성이 그대로면 바뀐 상자의 속만 바꾼다. 누르려던 상자가 사라지지 않게
   let shape = "";
   function draw(force = true) {
-    const now = JSON.stringify(servers.map((s) => [s.lost, s.data?.state, s.data?.hidden, s.data?.host?.warnings, [...s.busy.keys()], (s.data?.stacks || []).map((x) => [x.name, x.problem, x.backup]), (s.data?.containers || []).map((c) => [c.name, c.stack, c.tier, c.networks, UP.includes(c.state), shown(s, c)])]));
+    const now = JSON.stringify(servers.map((s) => [s.lost, s.why, s.data?.view, s.data?.state, s.data?.hidden, s.data?.host?.warnings, [...s.busy.keys()], (s.data?.stacks || []).map((x) => [x.name, x.problem, x.backup]), (s.data?.containers || []).map((c) => [c.name, c.stack, c.tier, c.networks, UP.includes(c.state), shown(s, c)])]));
     if (force || now !== shape) {
       const f = document.activeElement?.dataset || {}, pick = f.key ? `[data-key="${CSS.escape(f.key)}"]` : f.fold ? `[data-fold="${CSS.escape(f.fold)}"]` : f.stack ? `[data-stack="${CSS.escape(f.stack)}"]` : null;
       const out = servers.map(section).filter(Boolean);
@@ -162,7 +165,7 @@
   }
   // DAC 로 만든 묶음은 실행기가 순서대로 하고 끝날 때까지 지켜본다
   async function stackJob(s, name, op, body = {}) {
-    const j = await busy(s, membersOf(s, name).map((c) => c.name), op, async () => watchJob(el("div"), (await send(u(`/api/stacks/${op}`, s), "POST", { name, ...body })).data)).catch((err) => { toast(`${name}: ${t("common.failed")}`, "fail", err.message); return null; });
+    const j = await busy(s, membersOf(s, name).map((c) => c.name), op, async () => track(s, el("div"), await send(u(`/api/stacks/${op}`, s), "POST", { name, ...body }))).catch((err) => { toast(`${name}: ${t("common.failed")}`, "fail", err.message); return null; });
     if (j?.state === "success") toast(t(`box.did.${op}`, { name }));
     else if (j) await form({ title: `${name}: ${t("common.failed")}`, intro: el("div", {}, el("p", {}, t(`job.error.${j.code}`)), j.detail ? el("pre", { class: "job-log" }, j.detail) : null), fields: [], submit: t("common.close"), noCancel: true, wide: true });
     return j?.state === "success";
@@ -197,6 +200,12 @@
   }
   function editTab(s, name, svc, body) {
     const key = keyOf(s, name), at = `/api/stacks/${encodeURIComponent(name)}`, source = async () => (await getJSON(u(`${at}/source`, s))).data;
+    if (fixed(s) && edit?.key !== key) {   // 보기만
+      const pre = el("pre", { class: "yaml-ro", tabindex: "0" }, t("common.loading"));
+      body.replaceChildren(el("p", { class: "muted" }, t(s.lost ? "box.lost_first" : `node.view.${s.data.view}`)), pre);
+      source().then((d) => { pre.textContent = d.text; }, (err) => { pre.textContent = err.message; });
+      return;
+    }
     if (edit?.key === key) { edit.ed?.pick(svc); body.replaceChildren(edit.node); return; }
     const mine = edit = { key, ed: null, node: el("div", { class: "ed-box" }, el("p", { class: "muted" }, t("common.loading"))) };
     body.replaceChildren(mine.node);
@@ -205,7 +214,7 @@
         reveal: async (service, k) => (await send(u(`${at}/reveal`, s), "POST", { service, key: k })).data.value,
         version: async (id) => (await getJSON(u(`${at}/versions/${id}`, s))).data,
         apply: async (b, redo, out) => {
-          const j = await busy(s, membersOf(s, name).filter((c) => !redo || redo.includes(c.service)).map((c) => c.name), "apply", async () => watchJob(out, (await send(u("/api/compose", s), "POST", b)).data));
+          const j = await busy(s, membersOf(s, name).filter((c) => !redo || redo.includes(c.service)).map((c) => c.name), "apply", async () => track(s, out, await send(u("/api/compose", s), "POST", b)));
           if (j.state === "success") toast(`${name}: ${t(`ed.did.${j.result.applied}`)}`);
           return j;
         } });
@@ -234,7 +243,7 @@
       const mine = edit = { key: "new", ed: null, node: null };
       mine.ed = editor({ name: d.name, text: d.text, exposure: "local", auto: "local", lan_ip: o.lan_ip, ports: o.ports, versions: [] }, { create: { names: o.names, kept: o.kept, secrets: d.secrets },
         apply: async (b, _redo, at) => {
-          const j = await watchJob(at, (await send(u("/api/compose", s), "POST", b)).data);
+          const j = await track(s, at, await send(u("/api/compose", s), "POST", b));
           if (j.state !== "success") return j;
           if (edit === mine) edit = null;
           await load(s);
@@ -253,7 +262,7 @@
         const hints = async () => (await getJSON(u(`/api/images/hints?image=${encodeURIComponent(image)}`, s))).data;
         let h = await hints();
         if (!h.found) {
-          const j = await watchJob(out, (await send(u("/api/images/pull", s), "POST", { image })).data);
+          const j = await track(s, out, await send(u("/api/images/pull", s), "POST", { image }));
           if (j.state !== "success") return;
           h = await hints();
         }
@@ -262,7 +271,10 @@
     }, "primary");
     img.addEventListener("keydown", (e) => { if (e.key === "Enter") next.click(); });
     getJSON(u("/api/images", s)).then((r) => list.append(...r.data.flatMap((i) => i.tags).map((x) => el("option", { value: x })))).catch(() => {});
-    body.replaceChildren(el("div", { class: "f" }, el("label", { for: "new-image" }, t("new.image")), el("div", { class: "row" }, img, next), list, el("p", { class: "muted small" }, t("new.image_help"))), out,
+    const can = servers.filter(ready), srv = el("select", { id: "new-server" }, can.map((x) => el("option", { value: x.id }, x.name)));
+    srv.value = s.id;
+    srv.addEventListener("change", () => open(can.find((x) => x.id === srv.value), "new", ""));
+    body.replaceChildren(can.length > 1 ? el("div", { class: "f" }, el("label", { for: "new-server" }, t("new.server")), srv) : "", el("div", { class: "f" }, el("label", { for: "new-image" }, t("new.image")), el("div", { class: "row" }, img, next), list, el("p", { class: "muted small" }, t("new.image_help"))), out,
       el("div", { class: "f spaced-top" }, el("p", {}, t("new.or")), button(t("new.paste"), () => edits(() => ({ name: "", text: "", secrets: {} })), "")));
     img.focus();
   }
@@ -304,9 +316,9 @@
     return [el("div", { class: "p-h" }, el("div", {}, h, el("span", { class: "p-st" }, st ? [mark(st), " ", st[2], " · "] : null, note)), x), el("div", { class: "p-act" }, actions.filter(Boolean))];
   }
   const act = (label, fn, cls = "", off = false, why = "") => { const b = button(label, fn, cls); if (off) b.disabled = true; if (why) b.title = why; return b; };
-  // 브라우저에서 열 주소. 서버 안에서만 열린 것은 DAC 와 같은 방법(SSH 터널 등)으로만 닿는다
+  // 브라우저에서 열 주소. 서버 안에서만 열린 것은 DAC 와 같은 방법(SSH 터널 등)으로만 닿고, 노드의 것은 여기서 열 수 없다
   function webAddress(s, c) {
-    const p = c.tier !== "db" && c.ports.find((x) => x.proto === "tcp"), host = p && (p.scope === "local" ? "127.0.0.1" : s.data.host.lan_ip);
+    const p = c.tier !== "db" && c.ports.find((x) => x.proto === "tcp"), host = p && (p.scope !== "local" ? s.data.host.lan_ip : s.id === "local" ? "127.0.0.1" : null);
     return host ? `${[443, 8443, 9443].includes(p.private) ? "https" : "http"}://${host}:${p.public}` : null;
   }
   const openLink = (href) => href ? el("a", { class: "btn", href, target: "_blank", rel: "noopener noreferrer" }, `${t("services.open")} ↗`) : null;
@@ -324,7 +336,7 @@
     }
     const c = sel.kind === "box" ? s.data.containers.find((x) => x.name === sel.name) : null, x = sel.kind === "stack" ? stackOf(s, sel.name) : null, ms = sel.kind === "stack" ? membersOf(s, sel.name) : [];
     if (!c && !x && !ms.length) { if (edit?.ed?.working || edit?.ed?.dirty()) return; toast(t("box.gone", { name: sel.name })); close(); return; }
-    const sig = JSON.stringify(c ? [status(s, c), c.id, c.state, c.ports, c.networks, c.limit, c.problem, sel.tab] : [x, ms.map((m) => [m.name, status(s, m)]), sel.tab]);
+    const sig = JSON.stringify(c ? [status(s, c), c.id, c.state, c.ports, c.networks, c.limit, c.problem, sel.tab, s.data.view] : [x, ms.map((m) => [m.name, status(s, m)]), sel.tab, s.data.view]);
     if (sig === drawn) { if (c && sel.tab === "sum") live(s, c); return; }
     const keep = panel.contains(document.activeElement) ? document.activeElement.dataset.tab || (document.activeElement.tagName === "BUTTON" ? document.activeElement.textContent : null) : null;
     const same = JSON.parse(drawn || "[]"), old = panel.querySelector(".p-body");
@@ -350,7 +362,7 @@
     }));
   }
   function drawBox(s, c, body, fresh) {
-    const off = s.lost || s.busy.has(c.name), run = c.state === "running", up = UP.includes(c.state), x = c.stack && stackOf(s, c.stack), mine = x || c.managed;
+    const off = fixed(s) || s.busy.has(c.name), run = c.state === "running", up = UP.includes(c.state), x = c.stack && stackOf(s, c.stack), mine = x || c.managed;
     const why = c.restricted ? t("containers.restricted") : "";
     const where = [s.name, mine ? null : el("span", { title: t("box.outside_help") }, ` · ${t("box.outside")}`), c.stack && !solo(s, c) ? [" · ", button(c.stack, () => open(s, "stack", c.stack), "link-btn")] : null];
     const top = [...head(c.name, status(s, c), where.flat(), [
@@ -359,7 +371,7 @@
       up ? act(`■ ${t("containers.op.stop")}`, () => power(s, c, "stop"), "", off) : null,
       run && !s.lost ? openLink(webAddress(s, c)) : null,
       x ? (solo(s, c) ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null) : act(t("common.delete"), () => removeBox(s, c), "danger", off || up || !mine, !mine ? t("box.no_delete") : up ? t("box.stop_first") : "")]),
-    tabs(["sum", "logs", "edit", ...(x ? ["backup"] : [])])];
+    tabs(["sum", "logs", "edit", ...(x && !fixed(s) ? ["backup"] : [])])];
     if (fresh) ({ sum: summary, logs: logTab, edit: x ? () => editTab(s, c.stack, c.service, body) : yamlTab, backup: () => backupTab(s, c.stack, body) })[ui.sel.tab](s, c, body);
     return top;
   }
@@ -369,7 +381,7 @@
     const kv = (k, v) => v == null || v === "" || Array.isArray(v) && !v.length ? [] : [el("dt", {}, k), el("dd", {}, v)];
     const br = (list) => list.flatMap((v, i) => i ? [el("br"), v] : [v]), near = s.data.containers.filter((o) => joined(c, o)), p = c.problem;
     const more = el("div", {}), nums = el("div", { class: "p-nums" });
-    body.replaceChildren(...[...(solo(s, c) ? stackProblems(s, c.stack, stackOf(s, c.stack), s.lost) : []), p ? el("div", { class: `prob ${p.level}` }, el("b", {}, t(`problem.${p.code}`, { code: c.exit })), el("p", {}, t(`problem.${p.code}.body`)), p.level === "bad" ? el("div", { class: "toolbar" }, button(t("box.see_logs"), () => { ui.sel.tab = "logs"; drawPanel(); }, "")) : null) : null,
+    body.replaceChildren(...[...(solo(s, c) ? stackProblems(s, c.stack, stackOf(s, c.stack), fixed(s)) : []), p ? el("div", { class: `prob ${p.level}` }, el("b", {}, t(`problem.${p.code}`, { code: c.exit })), el("p", {}, t(`problem.${p.code}.body`)), p.level === "bad" ? el("div", { class: "toolbar" }, button(t("box.see_logs"), () => { ui.sel.tab = "logs"; drawPanel(); }, "")) : null) : null,
       c.state === "running" ? nums : null,
       el("dl", { class: "kv" }, kv(t("containers.d.image"), el("code", {}, c.image)),
         kv(t("containers.d.ports"), c.ports.length ? br(c.ports.map((o) => el("span", {}, `${o.public} → ${o.private}${o.proto === "udp" ? "/udp" : ""} `, el("small", { class: "muted" }, t(`box.scope_long.${o.scope}`))))) : t("box.no_ports")),
@@ -429,27 +441,27 @@
     es.onerror = () => { note.textContent = t(es.readyState === EventSource.CLOSED ? "containers.logs_failed" : "containers.logs_retry"); };
   }
 
-  const backupTab = (s, name, body) => { const at = el("div", {}); body.replaceChildren(at); backupBox(at, name, (path) => u(path, s)); };
+  const backupTab = (s, name, body) => { const at = el("div", {}); body.replaceChildren(at); backupBox(at, name, s.id); };
   function stackProblems(s, name, x, off) {
     const fix = { missing: "start", address_changed: "restart" };
     return [x?.problem, x?.backup].filter(Boolean).map((k) => el("div", { class: `prob ${k === "failed" ? "bad" : "warn"}` }, el("b", {}, t(`problem.${k}`)), el("p", {}, t(`problem.${k}.body`)),
       fix[k] ? act(t(`containers.op.${fix[k]}`), () => stackJob(s, name, fix[k]), "primary", off) : k.startsWith("backup_") ? button(t("box.tab.backup"), () => { ui.sel.tab = "backup"; drawPanel(); }, "") : null));
   }
   function drawStack(s, name, x, ms, body, fresh) {
-    const off = s.lost || ms.some((c) => s.busy.has(c.name)), up = ms.some((c) => UP.includes(c.state)), code = x?.problem;
+    const off = fixed(s) || ms.some((c) => s.busy.has(c.name)), up = ms.some((c) => UP.includes(c.state)), code = x?.problem;
     const top = [...head(name, null, `${s.name} · ${t("box.n_containers", { n: ms.length })}${x ? "" : ` · ${t("box.outside")}`}`, [
       ms.length && !up && !code ? act(`▶ ${t("box.start_all")}`, () => powerAll(s, name, "start"), "primary", off) : null,
       up && x ? act(`↻ ${t("containers.op.restart")}`, () => stackJob(s, name, "restart"), "", off) : null,
       up ? act(`■ ${t("box.stop_all")}`, () => powerAll(s, name, "stop"), "", off) : null,
-      up && x?.web && x.address ? openLink(x.address) : null,
-      x && x.state !== "creating" ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null]), ...(x && x.state !== "creating" ? [tabs(["sum", "edit", "backup"])] : [])];
+      up && x?.web && x.address && (s.id === "local" || !x.address.includes("//127.0.0.1")) ? openLink(x.address) : null,
+      x && x.state !== "creating" ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null]), ...(x && x.state !== "creating" ? [tabs(["sum", "edit", ...(fixed(s) ? [] : ["backup"])])] : [])];
     if (!fresh) return top;
     if (ui.sel.tab === "edit" && x) { editTab(s, name, null, body); return top; }
     if (ui.sel.tab === "backup" && x) { backupTab(s, name, body); return top; }
     body.replaceChildren(...[...stackProblems(s, name, x, off),
       el("h3", {}, t("nav.containers")), el("div", { class: "near-l" }, ms.map((c) => { const b = button("", () => open(s, "box", c.name), ""), st = status(s, c); b.replaceChildren(mark(st), ` ${c.name}`, st[0] === "ok" ? "" : el("small", { class: "muted" }, ` ${st[2]}`)); return b; })),
       x ? el("dl", { class: "kv spaced-top" }, x.address ? [el("dt", {}, t("box.address")), el("dd", {}, x.address, " ", el("small", { class: "muted" }, t(`box.scope_long.${x.exposure}`)))] : null) : null,
-      x?.login && x.state !== "failed" ? el("div", {}, el("h3", {}, t("services.login")), secretBox(name)) : null
+      x?.login && x.state !== "failed" && !fixed(s) ? el("div", {}, el("h3", {}, t("services.login")), secretBox(name, s.id)) : null
       ].filter(Boolean));
     return top;
   }
@@ -460,7 +472,7 @@
     if (s.job) return s.job;
     const watch = async (job) => {
       s.job = out;
-      try { const j = await watchJob(out, job); if (j.state !== "success") out.append(button(t("services.retry"), () => { s.job = null; draw(); return load(s); }, "primary")); else { await new Promise((r) => setTimeout(r, 1200)); s.job = null; } } catch (err) { s.job = null; showError(err); }
+      try { const j = await track(s, out, { data: job }); if (j.state !== "success") out.append(button(t("services.retry"), () => { s.job = null; draw(); return load(s); }, "primary")); else { await new Promise((r) => setTimeout(r, 1200)); s.job = null; } } catch (err) { s.job = null; showError(err); }
       load(s);
     };
     const engine = kind ? getJSON(u("/api/engine", s)).then((r) => { if (r.data.job) watch(r.data.job); return r.data; }) : null;
@@ -493,7 +505,8 @@
         const d = (await getJSON(u("/api/overview", s))).data;
         if (d.state === "broker_down" && s.data?.containers) s.lost = true;   // 마지막으로 본 것을 흐리게 남긴다
         else { s.data = d; s.seen = Date.now(); s.lost = false; }
-      } catch (err) { s.lost = true; }
+        s.why = null;
+      } catch (err) { s.lost = true; s.why = err.code?.startsWith("node_") ? t(`broker.${err.code}`) : null; }
       s.loading = null;
       refresh(was !== s.data?.state);
     })();
@@ -551,8 +564,8 @@
     servers.push(...(await getJSON("/api/servers")).data.servers.map((s) => ({ ...s, busy: new Map() })));
     drawBar();
     const want = decodeURIComponent(location.hash.slice(1)).match(/^(stack:|new:)?([^/]+)\/(.*)$/);
-    await loadAll();
-    const s = want && servers.find((x) => x.id === want[2]);
+    const s = want && servers.find((x) => x.id === want[2]), all = loadAll();
+    await (s ? load(s) : all);   // 꺼진 서버를 기다리지 않고 상세를 연다
     if (s && want[1] === "new:") open(s, "new", "");
     else if (s && (want[1] ? stackOf(s, want[3]) || membersOf(s, want[3]).length : find(`${want[2]}/${want[3]}`))) open(s, want[1] ? "stack" : "box", want[3]);
   })().catch(showError);

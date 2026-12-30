@@ -6,7 +6,9 @@
 - 거부와 실패는 항상 표준 오류(journald, root 소유)에 기록한다. dac 계정은 이 기록을 고칠 수 없다.
 - actor 는 웹이 알려 준 로그인 사용자다. 기록에만 쓰고 권한 판단에는 쓰지 않는다.
 
-실행: python3 -m broker --allow-user dac
+- 중앙 서버가 SSH 로 보낸 요청은 dac-node 계정으로 온다 (broker/relay.py). /etc/dac/node-readonly 가 있으면 조회만 받는다.
+
+실행: python3 -m broker --allow-user dac [--allow-node dac-node]
 """
 import argparse
 import json
@@ -76,6 +78,22 @@ class Journal:
             if self.stream:
                 print(json.dumps(entry, ensure_ascii=False), file=self.stream, flush=True)
         return entry
+
+
+NODE_READONLY = "/etc/dac/node-readonly"
+NODE_INFO = "docker_node.info"
+READS = ("docker_container.logs", NODE_INFO)   # 이것과 조회(quiet)만 '보기만' 노드에서 받는다
+
+
+def node_readonly(host):
+    """확인할 수 없으면 보기만으로 본다."""
+    try:
+        os.lstat(host.path(NODE_READONLY))
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 def parse_request(line):
@@ -154,10 +172,14 @@ class Handler(socketserver.BaseRequestHandler):
             self._record(action=name[:100], result="denied", actor=actor, message="unknown_action")
             self._send({"ok": False, "code": "unknown_action", "detail": None})
             return
+        if self.uid == srv.node_uid and not (act.quiet or name in READS) and node_readonly(srv.host):
+            self._record(action=name, result="denied", actor=actor, message="node_readonly")
+            self._send({"ok": False, "code": "node_readonly", "detail": None})
+            return
         logged = {k: params[k] if isinstance(params[k], int) else params[k][:200]
                   for k in act.logged if isinstance(params.get(k), (str, int))}
         rec = dict(action=name, actor=actor, params=logged, target=logged.get("container") or logged.get("image") or logged.get("network") or logged.get("volume") or logged.get("name"))
-        ctx = actions.Context(srv.docker, srv.settings, host=srv.host, jobs=srv.jobs, actor=actor)
+        ctx = actions.Context(srv.docker, srv.settings, host=srv.host, jobs=srv.jobs, actor=actor, readonly=self.uid == srv.node_uid and node_readonly(srv.host))
         try:
             if act.kind == "call":
                 res = act.fn(ctx, params)
@@ -222,7 +244,7 @@ class BrokerServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, path, *, allowed_uids, docker, settings, journal=None, group=None, host=None, jobs=None):
+    def __init__(self, path, *, allowed_uids, docker, settings, journal=None, group=None, host=None, jobs=None, node_uid=None):
         if os.path.exists(path):
             os.unlink(path)
         old = os.umask(0o177)   # 만드는 순간부터 다른 계정이 접속하지 못하게
@@ -233,7 +255,8 @@ class BrokerServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         if group is not None:
             os.chown(path, 0, group)
             os.chmod(path, 0o660)
-        self.allowed_uids = set(allowed_uids)
+        self.allowed_uids = set(allowed_uids) | ({node_uid} - {None})
+        self.node_uid = node_uid   # 중앙 서버의 요청을 넘기는 계정 (dac-node)
         self.docker = docker
         self.settings = settings
         self.host = host or Host(docker=docker)
@@ -252,6 +275,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="dac-broker", description="DAC broker")
     ap.add_argument("--socket", default="/run/dac/broker.sock")
     ap.add_argument("--allow-user", required=True)
+    ap.add_argument("--allow-node", help="중앙 서버가 SSH 로 접속하는 계정. 없는 계정이면 받지 않는다")
     ap.add_argument("--docker-sock", default="/var/run/docker.sock")
     ap.add_argument("--stacks-dir", default="/srv/dac/stacks")
     ap.add_argument("--jobs-dir", default="/var/lib/dac-broker/jobs")
@@ -261,9 +285,14 @@ def main(argv=None):
         print("dac-broker: root 로 실행해야 합니다", file=sys.stderr)
         return 2
     pw = resolve_user(a.allow_user)
+    try:
+        pwd.getpwnam(a.allow_node or "")
+        node = resolve_user(a.allow_node).pw_uid
+    except KeyError:      # 노드로 등록하지 않은 서버
+        node = None
     srv = BrokerServer(a.socket, allowed_uids=[pw.pw_uid], docker=Docker(a.docker_sock),
-                       settings={"stacks_dir": a.stacks_dir, "metrics_db": a.metrics_db}, group=pw.pw_gid, jobs=Store(a.jobs_dir))
-    print(f"dac-broker: {a.socket} 에서 {pw.pw_name}({pw.pw_uid}) 계정의 요청만 받습니다", file=sys.stderr, flush=True)
+                       settings={"stacks_dir": a.stacks_dir, "metrics_db": a.metrics_db}, group=pw.pw_gid, jobs=Store(a.jobs_dir), node_uid=node)
+    print(f"dac-broker: {a.socket} 에서 {pw.pw_name}({pw.pw_uid}) 계정의 요청만 받습니다{' (중앙 서버 연결 허용)' if node else ''}", file=sys.stderr, flush=True)
     try:   # 지표를 쓰지 못해도 (디스크가 가득 참 등) 중개 서비스는 일해야 한다
         metrics.Collector(srv.host, Docker(a.docker_sock), metrics.Store(a.metrics_db)).start()
     except (OSError, sqlite3.Error) as e:

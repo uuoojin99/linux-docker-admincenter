@@ -11,7 +11,7 @@ import time
 
 from flask import Response
 
-from . import broker_client, ops
+from . import context, ops
 from .target import BrokerError
 
 MAX_STREAMS = 12
@@ -24,10 +24,10 @@ def stream(action: str, params: dict) -> Response:
     if not _slots.acquire(blocking=False):
         raise BrokerError("too_many_streams")
     try:
-        call = broker_client.StreamCall(action, params, actor=ops.actor(), idle=HEARTBEAT)
-    except (broker_client.BrokerUnavailable, OSError) as exc:
+        call = context.target().stream(action, params, actor=ops.actor(), idle=HEARTBEAT)
+    except BaseException:
         _slots.release()
-        raise BrokerError("broker_unavailable", str(exc)) from None
+        raise
 
     def gen():
         end = time.monotonic() + MAX_AGE

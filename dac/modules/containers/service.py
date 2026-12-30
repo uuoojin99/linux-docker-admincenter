@@ -3,21 +3,26 @@ from __future__ import annotations
 
 import socket
 
-from dac.core import ops
+from dac.core import context, nodes, ops
 from dac.core.target import LOCAL_TARGET, BrokerError
 
 
 def servers() -> list[dict]:
-    """화면에 보일 서버. 노드는 15단계에서 더한다."""
-    return [{"id": LOCAL_TARGET.name, "name": socket.gethostname().split(".")[0]}]
+    """화면에 보일 서버: 이 서버와 등록한 노드"""
+    return [{"id": LOCAL_TARGET.name, "name": socket.gethostname().split(".")[0]}, *({"id": n["name"], "name": n["name"]} for n in nodes.load())]
 
 
 def overview() -> dict:
-    """state: ready | broker_down | docker_missing | docker_stopped | docker_error. 화면은 상태마다 할 일을 안내한다."""
+    """state: ready | broker_down | docker_missing | docker_stopped | docker_error. 화면은 상태마다 할 일을 안내한다.
+    view: 보기만 되는 이유 (노드의 버전이 다르거나 노드에서 막음). 연결하지 못한 노드는 오류로 답한다."""
+    return {"view": context.target().view(), **_state()}
+
+
+def _state() -> dict:
     try:
-        return {"state": "ready", **ops.query("docker_container.overview")["data"]}
+        return {"state": "ready", **ops.query("docker_container.overview", timeout=15)["data"]}
     except BrokerError as exc:
-        if exc.code == "server_not_found":
+        if exc.code == "server_not_found" or exc.code.startswith("node_"):
             raise
         if exc.code == "broker_unavailable":
             return {"state": "broker_down"}

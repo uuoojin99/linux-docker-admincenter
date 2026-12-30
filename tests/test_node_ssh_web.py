@@ -1,4 +1,4 @@
-"""10단계 실험: 창을 닫거나 연결이 조용해졌을 때 노드가 정리되는가 (test_node_ssh.py 와 함께 돈다)."""
+"""창을 닫거나 연결이 조용해졌을 때 노드가 정리되는가 (test_node_ssh.py 와 함께 돈다)."""
 import os
 import signal
 import unittest
@@ -7,8 +7,8 @@ from unittest import mock
 import _path  # noqa: F401
 import test_node_ssh
 import test_web_containers as twc
-from dac.core import broker_client
-from experiments.node.testbed import SSHD, Node
+from dac.core import target
+from sshnode import SSHD, Node
 from fakedocker import wait_until
 
 LOGS = test_node_ssh.LOGS
@@ -43,7 +43,7 @@ class Browser(twc.Logs):
         self.node = Node(self.enterTemp(), self.srv.server_address)
         self.addCleanup(self.node.stop)
         t = self.node.target()
-        p = mock.patch.object(broker_client, "StreamCall", lambda action, params, actor=None, idle=15: t.stream(action, params, actor=actor, idle=idle))
+        p = mock.patch.object(target.LOCAL_TARGET, "stream", t.stream)
         p.start()
         self.addCleanup(p.stop)
 

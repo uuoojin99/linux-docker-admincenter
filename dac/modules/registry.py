@@ -25,6 +25,7 @@ MODULES: tuple[Module, ...] = (
     Module("cleanup", "/cleanup", "resources"),
     Module("monitor", "/servers", "servers"),
     Module("engine", "/engine", "servers"),
+    Module("nodes", "/nodes", "servers"),
     Module("audit", "/audit", "audit"),
 )
 BY_ID = {m.id: m for m in MODULES}

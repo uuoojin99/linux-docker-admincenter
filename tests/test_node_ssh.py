@@ -1,4 +1,4 @@
-"""10단계 실험: SSH 로 노드의 중개 서비스 부르기. 거부되어야 하는 경우부터.
+"""SSH 로 노드의 중개 서비스 부르기. 거부되어야 하는 경우부터.
 
 지금 계정으로 127.0.0.1 의 빈 포트에 진짜 sshd 를 띄운다. 도커는 가짜이고 서버의 ssh 설정은 건드리지 않는다.
 """
@@ -16,8 +16,8 @@ import unittest
 import _path  # noqa: F401
 from broker import server
 from dac.engine.dockerapi import Docker
-from experiments.node import target as T
-from experiments.node.testbed import SSHD, Node, keygen
+from dac.core import ssh_target as T
+from sshnode import SSHD, Node, keygen
 from fakedocker import FakeDocker, wait_until
 
 LOGS = "docker_container.logs"
@@ -94,14 +94,14 @@ class Deny(Base):
     def test_unregistered_key(self):
         keygen(self.d + "/other")
         t = self.node.target(key=self.d + "/other")
-        self.assertEqual(self.code(lambda: t.call("docker_container.list")), "node_auth")
+        self.assertEqual(self.code(lambda: t.raw("docker_container.list")), "node_auth")
         self.assertEqual(list(t.stream(LOGS, {"container": "web1"}).events())[-1]["code"], "node_auth")
         self.assertEqual(self.srv.journal.entries, [])
 
     def test_changed_or_unknown_host_key_is_never_accepted(self):
         for text in (f"[127.0.0.1]:{self.node.port} {keygen(self.d + '/fakehost')}\n", ""):
             Node.write(self.node.known, text)
-            self.assertEqual(self.code(lambda: self.t.call("docker_container.list")), "node_host_key")
+            self.assertEqual(self.code(lambda: self.t.raw("docker_container.list")), "node_host_key")
             with open(self.node.known, encoding="utf-8") as f:
                 self.assertEqual(f.read(), text)
         self.assertEqual(self.srv.journal.entries, [])
@@ -140,7 +140,7 @@ class Deny(Base):
 
     def test_node_checks_again(self):
         for a, p, code in (("docker_container.exec", {}, "unknown_action"), (LOGS, {"container": "../x"}, "invalid_param"), ("docker_container.stop", {"container": "web1", "x": 1}, "invalid_param")):
-            self.assertEqual(self.t.call(a, p)["code"], code)
+            self.assertEqual(self.t.raw(a, p)["code"], code)
         self.assertEqual([r for r in self.fake.requests if r[0] != "GET"], [])
 
     def test_too_large(self):
@@ -151,14 +151,14 @@ class DenyPeer(Base):
     allowed = 4242
 
     def test_other_account(self):
-        self.assertEqual(self.t.call("docker_container.list")["code"], "forbidden_peer")
+        self.assertEqual(self.t.raw("docker_container.list")["code"], "forbidden_peer")
 
 
 class Works(Base):
     def test_call_and_actor(self):
-        r = self.t.call("docker_container.inspect", {"container": "web1"}, actor={"user": "admin", "source": "127.0.0.1"})
+        r = self.t.raw("docker_container.inspect", {"container": "web1"}, actor={"user": "admin", "source": "127.0.0.1"})
         self.assertTrue(r["ok"], r)
-        self.t.call("docker_container.nope", actor={"user": "admin", "source": "127.0.0.1"})
+        self.t.raw("docker_container.nope", actor={"user": "admin", "source": "127.0.0.1"})
         self.assertEqual(self.srv.journal.entries[-1]["user"], "admin")
 
     def test_request_is_not_in_the_command_line(self):
@@ -201,26 +201,26 @@ class Works(Base):
     def test_broker_down_and_back(self):
         self.srv.shutdown()
         self.srv.server_close()
-        self.assertEqual(self.t.call("docker_container.list")["code"], "broker_unavailable")
+        self.assertEqual(self.t.raw("docker_container.list")["code"], "broker_unavailable")
         self.serve()
-        self.assertTrue(self.t.call("docker_container.inspect", {"container": "web1"})["ok"])
+        self.assertTrue(self.t.raw("docker_container.inspect", {"container": "web1"})["ok"])
 
     def test_sshd_back_after_restart(self):
-        self.assertTrue(self.t.call("docker_container.inspect", {"container": "web1"})["ok"])
+        self.assertTrue(self.t.raw("docker_container.inspect", {"container": "web1"})["ok"])
         self.node.stop()
-        self.assertEqual(self.code(lambda: self.t.call("docker_container.list")), "node_unreachable")
+        self.assertEqual(self.code(lambda: self.t.raw("docker_container.list")), "node_unreachable")
         self.node.start()
-        self.assertTrue(self.t.call("docker_container.inspect", {"container": "web1"})["ok"])
+        self.assertTrue(self.t.raw("docker_container.inspect", {"container": "web1"})["ok"])
 
     def test_silent_host_does_not_hang_and_others_go_on(self):
         with socket.socket() as s:      # 받아 놓고 아무 말도 하지 않는 서버
             s.bind(("127.0.0.1", 0))
             s.listen(20)
             dead, res = self.node.target(port=s.getsockname()[1], connect_timeout=2), []
-            ths = [threading.Thread(target=lambda: res.append(self.code(lambda: dead.call("docker_container.list")))) for _ in range(6)]
+            ths = [threading.Thread(target=lambda: res.append(self.code(lambda: dead.raw("docker_container.list")))) for _ in range(6)]
             t0 = time.monotonic()
             [th.start() for th in ths]
-            self.assertTrue(self.t.call("docker_container.inspect", {"container": "web1"})["ok"])
+            self.assertTrue(self.t.raw("docker_container.inspect", {"container": "web1"})["ok"])
             self.assertLess(time.monotonic() - t0, 1.8)
             [th.join(15) for th in ths]
             self.assertEqual(res, ["node_unreachable"] * 6)
@@ -231,7 +231,7 @@ class Works(Base):
         for st in sts:
             self.assertEqual(len(self.lines(st, 5)), 5)
         ok = []
-        ths = [threading.Thread(target=lambda: ok.append(self.t.call("docker_container.inspect", {"container": "web1"})["ok"])) for _ in range(12)]
+        ths = [threading.Thread(target=lambda: ok.append(self.t.raw("docker_container.inspect", {"container": "web1"})["ok"])) for _ in range(12)]
         [th.start() for th in ths]
         [th.join(20) for th in ths]
         self.assertEqual(ok, [True] * 12)

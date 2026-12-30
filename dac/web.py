@@ -11,10 +11,10 @@ from __future__ import annotations
 import importlib
 from datetime import timedelta
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, abort, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from dac.core import admins, auth, i18n, ops, sessions
+from dac.core import admins, auth, i18n, nodes, ops, sessions
 from dac.core.config import VERSION, secret_key
 from dac.core.target import BrokerError
 from dac.modules.registry import MODULES, nav
@@ -40,6 +40,7 @@ def create_app(config: dict | None = None) -> Flask:
     for m in MODULES:
         app.register_blueprint(importlib.import_module(f"dac.modules.{m.id}").bp)
     app.before_request(auth.guard)
+    app.before_request(_known_server)
     app.register_error_handler(HTTPException, _http_error)
     app.register_error_handler(BrokerError, ops.broker_error)
 
@@ -48,7 +49,8 @@ def create_app(config: dict | None = None) -> Flask:
         lang = i18n.get_lang()
         return {"t": i18n.t, "lang": lang, "other_lang": "en" if lang == "ko" else "ko",
                 "catalog": i18n.CATALOGS[lang], "csrf_token": auth.csrf_token, "current_user": auth.current_user(),
-                "nav": nav, "version": VERSION}
+                "nav": nav, "version": VERSION, "server": request.args.get("server", "local"),
+                "servers": ["local", *nodes.names()] if auth.current_user() else []}
 
     @app.after_request
     def security_headers(resp):
@@ -60,6 +62,13 @@ def create_app(config: dict | None = None) -> Flask:
         return resp
 
     return app
+
+
+def _known_server():
+    """없는 서버의 화면을 이 서버의 화면으로 대신하지 않는다. /api/ 는 context.target() 이 거부한다."""
+    name = request.args.get("server", "local")
+    if not request.path.startswith("/api/") and name != "local" and auth.current_user() and name not in nodes.names():
+        abort(404)
 
 
 def _http_error(exc: HTTPException):

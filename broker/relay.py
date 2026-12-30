@@ -1,6 +1,6 @@
-"""dac-relay 시제품 (노드 쪽). authorized_keys 의 강제 명령으로만 실행된다. 표준 라이브러리만 사용.
+"""dac-relay (노드 쪽). authorized_keys 의 강제 명령으로만 실행된다. 표준 라이브러리만 사용.
 
-    restrict,command="/usr/bin/python3 -I -S /opt/dac/relay.py" ssh-ed25519 ...
+    restrict,command="/usr/bin/python3 -I -S /opt/dac/broker/relay.py" ssh-ed25519 ...
 
 - 받은 첫 줄(요청)만 중개 서비스에 넘기고, 답을 그대로 돌려준다. 내용은 해석하지 않는다 (검사는 중개 서비스가 한다).
 - SSH_ORIGINAL_COMMAND(접속한 쪽이 적은 명령)는 읽지 않는다.

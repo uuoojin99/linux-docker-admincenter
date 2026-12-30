@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 {%- set theme = request.cookies.get('dac_theme') if request.cookies.get('dac_theme') in ('light', 'dark') else '' -%}
 {%- set n = nav(active_module) -%}
+{%- set keep = '?server=' ~ server if server != 'local' and server in servers else '' -%}
 <html lang="{{ lang }}"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
@@ -9,7 +10,7 @@
   <title>{% block title %}{% if active_module %}{{ t('module.' ~ active_module ~ '.name') }} · {% endif %}{{ t('app.name') }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" data-servers='{{ servers|tojson }}'>
   <header class="topbar">
     <a class="brand" href="/">
       <span class="logo" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><line x1="5" y1="7" x2="19" y2="7"></line><line x1="5" y1="12" x2="15" y2="12"></line><line x1="5" y1="17" x2="11" y2="17"></line></svg></span>
@@ -17,7 +18,7 @@
     </a>
     {% if current_user %}
     <nav class="mainnav" aria-label="{{ t('nav.label') }}">
-      {% for key, path, on in n.menus %}<a href="{{ path }}"{% if on %} class="on" aria-current="page"{% endif %}>{{ t('nav.' ~ key) }}</a>
+      {% for key, path, on in n.menus %}<a href="{{ path }}{{ keep if key in ('resources', 'servers') }}" data-menu="{{ key }}"{% if on %} class="on" aria-current="page"{% endif %}>{{ t('nav.' ~ key) }}</a>
       {% endfor %}
     </nav>
     {% endif %}
@@ -72,8 +73,10 @@
 
   <div class="layout">
     <main>
+      {% if n.tabs and servers|length > 1 and active_module != 'nodes' %}<p class="srv-pick"><label for="server-pick">{{ t('nav.servers') }}</label>
+        <select id="server-pick">{% for s in servers %}<option value="{{ s }}"{% if s == server %} selected{% endif %}>{{ t('nav.this_server') if s == 'local' else s }}</option>{% endfor %}</select></p>{% endif %}
       {% if n.tabs %}<nav class="tabs" aria-label="{{ t('nav.tabs') }}">
-        {% for m in n.tabs %}<a href="{{ m.path }}"{% if m.id == active_module %} class="on" aria-current="page"{% endif %}>{{ t('module.' ~ m.id ~ '.name') }}</a>
+        {% for m in n.tabs %}<a href="{{ m.path }}{{ keep }}"{% if m.id == active_module %} class="on" aria-current="page"{% endif %}>{{ t('module.' ~ m.id ~ '.name') }}</a>
         {% endfor %}</nav>{% endif %}
       {% block content %}{% endblock %}
       <p id="error" class="error hidden" role="alert"></p>

@@ -1,4 +1,4 @@
-"""작업 대상 서버. 지금은 이 서버의 중개 서비스 하나뿐이다."""
+"""작업 대상 서버: 이 서버의 중개 서비스. SSH 로 연결한 노드는 ssh_target.py, 목록은 nodes.py."""
 from __future__ import annotations
 
 from . import broker_client
@@ -24,6 +24,20 @@ class LocalTarget:
         if not res.get("ok"):
             raise BrokerError(res.get("code") or "internal_error", res.get("detail"))
         return res
+
+
+    def stream(self, action: str, params: dict, *, actor: dict | None = None, idle: int = 15):
+        try:
+            return broker_client.StreamCall(action, params, actor=actor, idle=idle)
+        except (broker_client.BrokerUnavailable, OSError) as exc:
+            raise BrokerError("broker_unavailable", str(exc)) from None
+
+    def view(self) -> str | None:
+        """보기만 되는 이유 (노드에만 있다)"""
+        return None
+
+    def check_writable(self) -> None:
+        pass
 
 
 LOCAL_TARGET = LocalTarget()

@@ -1,10 +1,11 @@
-"""SSH 로 노드의 중개 서비스를 부르는 시제품 (중앙 쪽). ssh 설정은 LAC lac/core/target.py 의 것을 따른다.
+"""SSH 로 노드의 중개 서비스를 부른다 (중앙 쪽). ssh 설정은 LAC lac/core/target.py 의 것을 따른다.
 
 ssh 의 표준입출력을 소켓 한 쌍에 이어서, 웹이 쓰는 broker_client.StreamCall 을 고치지 않고 쓴다.
 - 짧은 요청: 연결 하나를 여럿이 나눠 쓴다 (ControlMaster). 노드마다 동시에 SLOTS 개
 - 새 연결은 한꺼번에 OPENING 개까지만 연다. sshd 는 로그인 전인 접속이 10개를 넘으면 일부를 버린다(MaxStartups)
 - 실시간: 연결을 따로 연다. sshd 는 연결 하나에 10개까지만 받아서(MaxSessions) 섞으면 짧은 요청이 막힌다
 """
+import contextlib
 import json
 import os
 import re
@@ -12,8 +13,12 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 
-from dac.core import broker_client
+from dac import VERSION
+
+from . import broker_client
+from .target import BrokerError
 
 SSH = "/usr/bin/ssh"
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
@@ -22,12 +27,8 @@ USER_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
 
 
-class NodeError(Exception):
+class NodeError(BrokerError):
     """code: node_unreachable, node_auth(키가 등록되지 않음), node_host_key(호스트 키가 다르거나 모름), node_busy, node_bad_response"""
-
-    def __init__(self, code, detail=""):
-        super().__init__(f"{code}: {detail}" if detail else code)
-        self.code, self.detail = code, detail
 
 
 def why(err):
@@ -124,8 +125,9 @@ class SSHTarget:
     SLOTS = 6
     SLOT_WAIT = 3
     OPENING = 3
+    INFO_SECONDS = 60
 
-    def __init__(self, name, host, *, key, known_hosts, control_dir, user="dac-node", port=22, connect_timeout=5, beat=15):
+    def __init__(self, name, host, *, key, known_hosts, control_dir, user="dac-node", port=22, connect_timeout=5, beat=15, alias=None):
         if not (isinstance(name, str) and NAME_RE.fullmatch(name)) or name == "local":
             raise ValueError("name")
         if not (isinstance(host, str) and HOST_RE.fullmatch(host)):
@@ -137,6 +139,10 @@ class SSHTarget:
         self.name, self.host, self.user, self.port = name, host, user, port
         self.key, self.known_hosts, self.control_dir = key, known_hosts, control_dir
         self.connect_timeout, self.beat = connect_timeout, beat
+        self.alias = alias     # 호스트 키를 찾을 이름. 주소가 바뀌어도 같은 키인지 본다
+        self.info_at, self.info_was = 0, None
+        self.down = None       # 마지막 연결 실패. 다시 연결해 보는 요청은 한 번에 하나만 둔다
+        self.probe = threading.Lock()
         self.slots = threading.BoundedSemaphore(self.SLOTS)
         self.opening = threading.BoundedSemaphore(self.OPENING)
 
@@ -144,12 +150,53 @@ class SSHTarget:
         opts = ["BatchMode=yes", "StrictHostKeyChecking=yes", "UpdateHostKeys=no", f"UserKnownHostsFile={self.known_hosts}", "GlobalKnownHostsFile=/dev/null",
                 "IdentitiesOnly=yes", "IdentityAgent=none", "PreferredAuthentications=publickey", f"ConnectTimeout={self.connect_timeout}",
                 "ServerAliveInterval=15", "ServerAliveCountMax=2", "LogLevel=ERROR", "ForwardAgent=no", "ForwardX11=no",
-                "ClearAllForwardings=yes", "PermitLocalCommand=no", "RequestTTY=no"]
+                "ClearAllForwardings=yes", "PermitLocalCommand=no", "RequestTTY=no", *([f"HostKeyAlias={self.alias}"] if self.alias else [])]
         opts += ["ControlMaster=auto", f"ControlPath={self.control_dir}/%C", "ControlPersist=60"] if shared else ["ControlMaster=no", "ControlPath=none"]
         # -F /dev/null: 계정이나 서버의 ssh 설정이 끼어들지 않게
         return [SSH, "-F", "/dev/null", "-T", *(x for o in opts for x in ("-o", o)), "-i", self.key, "-p", str(self.port), "-l", self.user, "--", self.host, "dac-relay"]
 
-    def call(self, action, params=None, *, actor=None, timeout=90, shared=True):
+    def call(self, action, params=None, *, actor=None, timeout=90):
+        """LocalTarget.call 과 같다. 꺼진 노드에 여러 요청이 몰려 다른 노드의 화면까지 늦어지지 않게 한다."""
+        down = self.down
+        if down and not self.probe.acquire(blocking=False):
+            raise NodeError(down.code, down.detail)
+        try:
+            res = self.raw(action, params, actor=actor, timeout=timeout)
+            self.down = None
+        except NodeError as exc:
+            if exc.code != "node_busy":
+                self.down, self.info_at = exc, 0
+            raise
+        finally:
+            if down:
+                self.probe.release()
+        if not res.get("ok"):
+            raise BrokerError(res.get("code") or "internal_error", res.get("detail"))
+        return res
+
+    def info(self):
+        """{"version", "readonly", "hostname"}. 예전 버전이라 답하지 못하면 version 이 None."""
+        if time.monotonic() - self.info_at > self.INFO_SECONDS or not self.info_was:
+            try:
+                self.info_was = self.call("docker_node.info", {}, timeout=15)["data"]
+            except BrokerError as exc:
+                if exc.code != "unknown_action":
+                    raise
+                self.info_was = {"version": None, "readonly": False, "hostname": None}
+            self.info_at = time.monotonic()
+        return self.info_was
+
+    def view(self):
+        """보기만 되는 이유: 'version' (중앙과 버전이 다름), 'readonly' (노드에서 정함), 아니면 None"""
+        i = self.info()
+        return "version" if i["version"] != VERSION else "readonly" if i["readonly"] else None
+
+    def check_writable(self):
+        why_ = self.view()
+        if why_:
+            raise BrokerError(f"node_{why_}")
+
+    def raw(self, action, params=None, *, actor=None, timeout=90, shared=True):
         """노드의 중개 서비스가 준 답 그대로. 연결하지 못하면 NodeError."""
         if not self.slots.acquire(timeout=self.SLOT_WAIT):
             raise NodeError("node_busy", self.name)
@@ -200,8 +247,7 @@ class SSHTarget:
 
     def disconnect(self):
         """나눠 쓰던 연결을 닫는다."""
-        subprocess.run([SSH, "-F", "/dev/null", "-o", f"ControlPath={self.control_dir}/%C", "-O", "exit", "-p", str(self.port), "-l", self.user, "--", self.host],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV, timeout=10)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            subprocess.run([SSH, "-F", "/dev/null", "-o", f"ControlPath={self.control_dir}/%C", "-O", "exit", "-p", str(self.port), "-l", self.user, "--", self.host],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV, timeout=10)
 
-
-assert os.path.isabs(SSH)

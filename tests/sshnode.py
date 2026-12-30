@@ -7,10 +7,10 @@ import subprocess
 import sys
 import time
 
-from .target import SSHTarget
+from dac.core.ssh_target import SSHTarget
 
 SSHD = "/usr/sbin/sshd"
-RELAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay.py")
+RELAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "broker", "relay.py")
 
 
 def keygen(path):
@@ -20,13 +20,13 @@ def keygen(path):
 
 
 class Node:
-    def __init__(self, d, broker_sock, idle=45):
+    def __init__(self, d, broker_sock, idle=45, pub=None):
         self.d = d
         p = lambda n: os.path.join(d, n)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
-        host, self.pub = keygen(p("host")), keygen(p("central"))
+        host, self.pub = keygen(p("host")), pub or keygen(p("central"))     # pub: 중앙의 공개 키
         self.known, self.log = p("known"), p("sshd.log")
         self.write(self.known, f"[127.0.0.1]:{self.port} {host}\n")
         self.write(p("auth"), f'restrict,command="{sys.executable} -I -S {RELAY} {broker_sock} {idle}" {self.pub}\n')

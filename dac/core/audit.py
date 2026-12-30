@@ -42,7 +42,7 @@ RESULTS = ("success", "failure", "denied")
 # 작업 이름 접두어 → 묶음 (감사 기록 화면의 필터, 문구는 audit.module.<묶음>)
 MODULE_OF = {"auth": "auth", "audit": "audit", "docker_stack": "services", "docker_container": "containers", "docker_image": "images", "docker_network": "networks",
              "docker_volume": "volumes", "docker_system": "cleanup", "docker_security": "security",
-             "docker_engine": "engine", "docker_broker": "engine", "docker_job": "engine"}
+             "docker_engine": "engine", "docker_broker": "engine", "docker_job": "engine", "docker_node": "nodes"}
 
 
 def module_of(action: str) -> str:

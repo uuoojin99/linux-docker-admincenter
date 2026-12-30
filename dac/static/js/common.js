@@ -29,11 +29,18 @@ window.DAC = (() => {
 
   const chip = (text, kind) => el("span", { class: `chip ${kind}` }, text);
 
+  // 서버를 고르는 화면(자원, 서버)은 주소의 ?server= 를 모든 요청에 붙인다. 첫 화면은 요청마다 직접 붙인다
+  const SERVER = new URLSearchParams(location.search).get("server") || "local", SERVERS = JSON.parse(document.body.dataset.servers || "[]");
+  const on = (url, s = SERVER) => /[?&]server=/.test(url) ? url : `${url}${url.includes("?") ? "&" : "?"}server=${encodeURIComponent(s)}`;
+  const link = (path) => SERVER === "local" ? path : on(path);
+  document.getElementById("server-pick")?.addEventListener("change", (e) => { location.search = e.target.value === "local" ? "" : `?server=${encodeURIComponent(e.target.value)}`; });
+
   async function request(url, opts = {}) {
+    if (url.startsWith("/api/")) url = on(url);
     const headers = { Accept: "application/json", ...(opts.headers || {}) };
     if (opts.method && opts.method !== "GET") { headers["X-CSRF-Token"] = csrf; }
     const r = await fetch(url, { credentials: "same-origin", ...opts, headers });
-    if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname); throw new Error(t("error.401")); }
+    if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); throw new Error(t("error.401")); }
     let body = null;
     try { body = await r.json(); } catch (_) { /* 본문 없음 */ }
     if (!r.ok) {
@@ -324,7 +331,7 @@ window.DAC = (() => {
     for (;;) {
       let j;
       try {
-        j = (await getJSON(`/api/jobs/${encodeURIComponent(id.job)}?offset=${offset}`)).data;
+        j = (await getJSON(on(`/api/jobs/${encodeURIComponent(id.job)}?offset=${offset}`, id.server))).data;
         misses = 0;
       } catch (err) {   // 잠깐 끊긴 것이면 계속 기다린다
         if (++misses > 20) throw err;
@@ -385,10 +392,10 @@ window.DAC = (() => {
   }
 
   // 데이터베이스 접속 정보. 비밀번호는 '보기'를 눌렀을 때만 가져온다
-  function secretBox(name) {
+  function secretBox(name, server) {
     const area = el("div", { class: "spaced-top" });
     const load = button(t("secret.show"), async () => {
-      const d = (await send(`/api/stacks/${encodeURIComponent(name)}/secret`, "POST", {})).data;
+      const d = (await send(on(`/api/stacks/${encodeURIComponent(name)}/secret`, server), "POST", {})).data;
       const row = (k, v) => v ? [el("dt", {}, t(`secret.${k}`)), el("dd", {}, el("code", {}, v))] : [];
       const copy = button(t("secret.copy"), async (b) => { b.textContent = t(await copyText(d.password) ? "secret.copied" : "secret.copy_failed"); });
       area.replaceChildren(el("dl", { class: "kv" }, row("user", d.user), row("database", d.database), row("password", d.password)), el("div", { class: "toolbar spaced-top" }, copy));
@@ -399,17 +406,18 @@ window.DAC = (() => {
 
   // 모든 화면의 메뉴에 확인하지 않은 알림 수를 보여 준다
   async function alertBadge() {
-    const a = document.querySelector('.mainnav a[href="/servers"]');
+    const a = document.querySelector('.mainnav [data-menu="servers"]');
     if (!a) return;
-    let n = 0;
-    try { n = (await getJSON("/api/alerts/count")).data.alerts; } catch (e) { return; }   // 배지 때문에 화면에 오류를 띄우지 않는다
+    const got = await Promise.all(SERVERS.map((s) => getJSON(on("/api/alerts/count", s)).then((r) => r.data.alerts, () => 0)));   // 배지 때문에 화면에 오류를 띄우지 않는다
+    const n = got.reduce((x, y) => x + y, 0), at = SERVERS[got.findIndex(Boolean)];
+    if (at && !got[SERVERS.indexOf(SERVER)]) a.href = at === "local" ? "/servers" : `/servers?server=${at}`;   // 알림이 있는 서버로
     a.querySelector(".nav-count")?.remove();
     if (n) a.append(" ", el("span", { class: "nav-count", title: t("alert.count", { n }) }, String(n)));
   }
   alertBadge();
   setInterval(() => { if (!document.hidden) alertBadge(); }, 60000);
 
-  return { alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+  return { on, link, SERVERS, alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.

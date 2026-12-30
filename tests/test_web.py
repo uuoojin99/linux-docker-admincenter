@@ -233,7 +233,7 @@ class Pages(Base):
 
     def test_overview_states(self):
         self.login()
-        self.assertEqual(self.get("/api/overview").get_json()["data"], {"state": "broker_down"})
+        self.assertEqual(self.get("/api/overview").get_json()["data"], {"state": "broker_down", "view": None})
         srv = self.start_broker()
         d = self.get("/api/overview").get_json()["data"]
         self.assertEqual((d["state"], [c["name"] for c in d["containers"]]), ("ready", ["priv1", "tty1", "web1"]))
@@ -254,7 +254,7 @@ class Pages(Base):
 
     def test_four_menus(self):
         self.login()
-        for path, tabs in (("/", 0), ("/images", 5), ("/engine", 2), ("/audit", 0)):
+        for path, tabs in (("/", 0), ("/images", 5), ("/engine", 3), ("/audit", 0)):
             html = self.get(path).get_data(as_text=True)
             nav = html.split('class="mainnav"')[1].split("</nav>")[0]
             self.assertEqual((nav.count("<a "), nav.count("aria-current")), (4, 1), path)
@@ -345,9 +345,16 @@ class Deploy(unittest.TestCase):
             path = os.path.join(_path.ROOT, "deploy", name)
             self.assertEqual(subprocess.run(["sh", "-n", path]).returncode, 0)
         if os.getuid() != 0:   # 일반 계정에서는 아무것도 바꾸지 않고 멈춘다
-            for args in (["install.sh"], ["install.sh", "--port", "80"], ["install.sh", "--x"], ["uninstall.sh"], ["dac", "restart"]):
+            for args in (["install.sh"], ["install.sh", "--port", "80"], ["install.sh", "--x"], ["install.sh", "--node", "ssh-rsa AAAA"], ["install.sh", "--node", "command=\"x\" ssh-ed25519 " + "A" * 68], ["install.sh", "--node", "ssh-ed25519 " + "A" * 68 + "\nssh-ed25519 " + "B" * 68], ["install.sh", "--read-only"], ["dac", "node", "off"], ["uninstall.sh"], ["dac", "restart"]):
                 r = subprocess.run(["sh", os.path.join(_path.ROOT, "deploy", args[0]), *args[1:]], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 1, args)
+
+    def test_node_key_gives_only_the_relay(self):
+        text = self.read("install.sh")
+        self.assertIn(r'restrict,command=\"/usr/bin/python3 -I -S $APP/broker/relay.py\" %s', text)
+        self.assertIn("--allow-user dac --allow-node dac-node", self.read("dac-broker.service"))
+        code = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+        self.assertNotRegex(code, r">+ *\"?/etc/ssh|sed -i[^\n]*sshd|visudo|sudoers")      # 노드의 SSH 설정은 바꾸지 않는다
 
     def test_app_binds_loopback_only(self):
         with open(os.path.join(_path.ROOT, "app.py"), encoding="utf-8") as f:

@@ -26,6 +26,7 @@ dac/modules/<id>/ 화면과 API(__init__.py), 업무 로직(service.py)
 dac/engine/       도커 API, 정책 검사, 작업 정의. 표준 라이브러리만 사용하고 flask·dac.core를 import하지 않음
 broker/           root 중개 서비스. 통신과 권한 확인만 하고 작업은 dac/engine을 호출
 experiments/mockup/ 10단계 화면 시안 (가짜 데이터)
+broker/relay.py   노드에서 SSH 로 온 요청을 중개 서비스에 넘기는 고정 명령
 deploy/           설치·제거 스크립트, systemd 유닛
 tests/            unittest
 ```

@@ -9,7 +9,7 @@ Type=simple
 WorkingDirectory=/opt/dac
 Environment=LANG=C.UTF-8
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -m broker --allow-user dac
+ExecStart=/usr/bin/python3 -m broker --allow-user dac --allow-node dac-node
 Restart=on-failure
 RestartSec=3
 UMask=0077

@@ -3,9 +3,12 @@
 여기 없는 작업은 실행하지 않는다. 각 작업은 웹의 검사를 믿지 않고 값을 다시 검사한 뒤에만 도커를 부른다.
 오래 걸리는 작업은 여기서 직접 하지 않고 요청만 남긴다 (jobs.py). 새 작업은 화면이 생기는 단계에서 등록한다.
 """
+import socket
 import threading
 import time
 from collections import namedtuple
+
+from dac import VERSION
 
 from . import container_actions, hostinfo, image_actions, jobkinds, metrics, network_actions, overview, policy, schedule, security, stack_backup, stack_jobs
 from .dockerapi import DockerError, DockerUnavailable
@@ -16,12 +19,13 @@ from .params import STACK_RE, ActionError, integer, only, text
 class Context:
     """한 요청의 맥락. cancel() 은 접속이 끊겼을 때 중개 서비스가 부른다."""
 
-    def __init__(self, docker, settings, *, host=None, jobs=None, actor=None):
+    def __init__(self, docker, settings, *, host=None, jobs=None, actor=None, readonly=False):
         self.docker = docker
         self.settings = settings
         self.host = host
         self.jobs = jobs
         self.actor = actor or {}
+        self.readonly = readonly   # 이 요청은 조회만 할 수 있다 ('보기만' 노드)
         self.cancelled = threading.Event()
         self._closers = []
         self._lock = threading.Lock()
@@ -48,6 +52,12 @@ class Context:
 def ping(ctx, p):
     only(p, [])
     return {"data": {"time": time.time()}, "commands": []}
+
+
+def node_info(ctx, p):
+    """중앙 서버가 연결을 확인할 때. 버전이 다르면 중앙은 보기만 한다."""
+    only(p, [])
+    return {"data": {"version": VERSION, "readonly": ctx.readonly, "hostname": socket.gethostname().split(".")[0]}, "commands": []}
 
 
 def engine_status(ctx, p):
@@ -119,6 +129,7 @@ Action = namedtuple("Action", "kind fn logged quiet")
 
 REGISTRY = {
     "docker_broker.ping": Action("call", ping, (), True),
+    "docker_node.info": Action("call", node_info, (), True),
     "docker_engine.status": Action("call", engine_status, (), True),
     "docker_engine.check": Action("call", engine_check, (), True),
     **{k: Action("call", _submit(k), tuple(s for s in spec if s not in ("confirm", "text", "secrets")), False) for k, spec in jobkinds.SPEC.items()},

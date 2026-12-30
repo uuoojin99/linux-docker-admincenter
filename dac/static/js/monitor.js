@@ -1,7 +1,7 @@
 "use strict";
 // 서버: 알림 → 지금 값 → 그래프 → 최근 이벤트. 10초마다 새로 읽는다 (화면이 가려져 있으면 쉰다).
 (() => {
-  const { t, el, chip, fmt, fmtTime, button, getJSON, send, showError, chart, pct, rate } = window.DAC;
+  const { t, el, chip, fmt, fmtTime, button, getJSON, send, showError, chart, pct, rate, link } = window.DAC;
   const box = document.getElementById("monitor");
   const label = (n) => n === "" ? t("monitor.server") : n === "@dac" ? t("monitor.self") : n;
   let period = "hour", target = "", series = null;
@@ -35,7 +35,7 @@
     return el("section", { class: `card notice alert-${a.ended ? "old" : "on"}` }, el("h2", {}, a.name ? `${a.name}: ` : "", t(`alert.${a.code}.title`), " ",
       a.ended ? chip(t("alert.ended"), "good") : chip(t(a.acked ? "alert.acked" : "alert.active"), a.acked ? "" : "danger")),
     a.ended ? null : el("p", {}, t(`alert.${a.code}.body`)), el("p", { class: "muted small" }, t(a.ended ? "alert.from_to" : "alert.since", { from: fmtTime(a.started), to: fmtTime(a.ended) })),
-    a.ended ? null : el("div", { class: "toolbar" }, el("a", { class: "btn primary", href: { disk: "/cleanup", docker_down: "/", backup_failed: "/backups", backup_late: "/backups" }[a.code] || "/" }, t({ disk: "module.cleanup.name", backup_failed: "module.backups.name", backup_late: "module.backups.name" }[a.code] || "nav.containers")),
+    a.ended ? null : el("div", { class: "toolbar" }, el("a", { class: "btn primary", href: { disk: link("/cleanup"), backup_failed: link("/backups"), backup_late: link("/backups") }[a.code] || "/" }, t({ disk: "module.cleanup.name", backup_failed: "module.backups.name", backup_late: "module.backups.name" }[a.code] || "nav.containers")),
       a.acked ? null : button(t("alert.ack"), async () => { await send("/api/alerts/ack", "POST", { id: a.id }); await loadNow(); window.DAC.alertBadge(); }, "")));
   }
 

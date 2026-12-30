@@ -1,9 +1,10 @@
 "use strict";
 // 백업: 묶음마다 지금 백업하고, 고른 때로 되돌린다. 백업 화면(전체)과 상세의 백업 탭(only 하나)이 함께 쓴다.
-window.DAC.backupBox = (box, only = null, u = (path) => path) => {
+window.DAC.backupBox = (box, only = null, server = undefined) => {
+  const u = (path) => window.DAC.on(path, server);
   const { t, el, chip, fmt, fmtTime, button, getJSON, send, showError, confirmSimple, confirmTyped, form, watchJob } = window.DAC;
   const run = async (op, body) => {
-    const j = await watchJob(box, (await send(u(`/api/backups/${op}`), "POST", body)).data);
+    const j = await watchJob(box, { ...(await send(u(`/api/backups/${op}`), "POST", body)).data, server });
     if (j.state === "success") return load();
     box.append(el("div", { class: "toolbar spaced-top" }, button(t("backup.back"), load, "primary")));
     return null;

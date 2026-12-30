@@ -15,6 +15,7 @@ usage() {
   status                   서비스 상태
   logs                     최근 로그
   restart                  다시 시작
+  node [off|read-only|full] 노드 상태 보기, 중앙 서버의 접속 끊기, 보기만 허용, 모두 허용
   uninstall [--purge]      제거 (도커와 컨테이너는 그대로)
 H
 }
@@ -29,18 +30,43 @@ cmd=${1:-help}
 [ $# -eq 0 ] || shift
 case "$cmd" in
     help|-h|--help) usage; exit 0 ;;
-    passwd|admins|totp|audit|status|logs|restart|uninstall) ;;
+    passwd|admins|totp|audit|status|logs|restart|node|uninstall) ;;
     *) usage >&2; exit 1 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo "root 권한이 필요합니다: sudo dac $cmd" >&2; exit 1; }
+WEB=dac-web
+[ -e /etc/systemd/system/dac-web.service ] || WEB=""      # 노드로만 쓰는 서버
+
+node() {
+    keys=/var/lib/dac-node/.ssh/authorized_keys
+    case "${1:-}" in
+        "") ;;
+        off) rm -f "$keys"; if id dac-node >/dev/null 2>&1; then pkill -u dac-node || true; fi ;;
+        read-only) : > /etc/dac/node-readonly ;;
+        full) rm -f /etc/dac/node-readonly ;;
+        *) usage >&2; exit 1 ;;
+    esac
+    if [ ! -e "$keys" ]; then echo "중앙 서버와 연결되어 있지 않습니다."; return; fi
+    if [ -e /etc/dac/node-readonly ]; then echo "중앙 서버가 할 수 있는 일: 보기만"; else echo "중앙 서버가 할 수 있는 일: 모두"; fi
+    if [ -r /etc/ssh/ssh_host_ed25519_key.pub ]; then
+        echo "호스트 키 지문: $(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d ' ' -f 2)"
+    else
+        echo "경고: ed25519 호스트 키가 없어 연결할 수 없습니다: sudo ssh-keygen -A" >&2
+    fi
+    if /usr/sbin/sshd -T 2>/dev/null | grep -Eiq '^(allow|deny)(users|groups) '; then
+        echo "주의: SSH 서버가 접속할 계정을 제한하고 있습니다. dac-node 계정을 허용했는지 확인하세요 (/etc/ssh/sshd_config)."
+    fi
+}
+
 case "$cmd" in
+    node) node "$@" ;;
     passwd) as_dac set-password "$@" ;;
     admins) as_dac list-admins ;;
     totp) as_dac totp "$@" ;;
     audit) as_dac audit "$@" ;;
-    status) systemctl --no-pager --lines=0 status dac-broker dac-web dac-job.path dac-schedule.timer ;;
+    status) systemctl --no-pager --lines=0 status dac-broker $WEB dac-job.path dac-schedule.timer ;;
     logs) journalctl --no-pager -n 50 -u dac-broker -u dac-web -u dac-job ;;
-    restart) systemctl restart dac-broker dac-web ;;
+    restart) systemctl restart dac-broker $WEB ;;
     uninstall) # 실행 중에 지워지는 파일이므로 복사본으로 실행
         tmp=$(mktemp); cp "$APP/deploy/uninstall.sh" "$tmp"; rc=0; sh "$tmp" "$@" || rc=$?; rm -f "$tmp"; exit $rc ;;
 esac
