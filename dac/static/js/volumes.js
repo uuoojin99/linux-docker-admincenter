@@ -1,7 +1,7 @@
 "use strict";
 // 볼륨: 목록, 사용량(따로 읽음), 만들기, 삭제. 쓰는 컨테이너가 있으면 지울 수 없다.
 (() => {
-  const { t, el, fmt, button, getJSON, send, showError, act, form, confirmTyped } = window.DAC;
+  const { t, el, table, fmt, button, getJSON, send, showError, act, form, confirmTyped } = window.DAC;
   const box = document.getElementById("volumes");
   const run = (op, body) => act(send(`/api/volumes/${op}`, "POST", body), load);
 
@@ -19,11 +19,10 @@
     const rows = (await getJSON("/api/volumes")).data;
     const cells = new Map(rows.map((x) => [x.name, el("td", { class: "nowrap muted" }, "…")]));
     box.replaceChildren(el("div", { class: "toolbar" }, button(t("volumes.create"), create, "primary")),
-      rows.length ? el("section", { class: "card table-wrap" }, el("table", { class: "data-table" },
-        el("thead", {}, el("tr", {}, ["name", "size", "used_by"].map((k) => el("th", {}, t(`volumes.${k}`))), el("th", {}, t("common.actions")))),
-        el("tbody", {}, rows.map((x) => el("tr", {}, el("td", { class: "wrap-any" }, el("b", {}, x.name)), cells.get(x.name),
+      rows.length ? el("section", { class: "card table-wrap" }, table([...["name", "size", "used_by"].map((k) => t(`volumes.${k}`)), t("common.actions")],
+        rows.map((x) => el("tr", {}, el("td", { class: "wrap-any" }, el("b", {}, x.name)), cells.get(x.name),
           el("td", {}, x.containers.join(", ") || el("span", { class: "muted" }, t("images.unused"))),
-          el("td", {}, x.containers.length ? el("span", { class: "muted small" }, t("volumes.in_use")) : button(t("common.delete"), () => remove(x), "small-btn danger")))))))
+          el("td", {}, x.containers.length ? el("span", { class: "muted small" }, t("volumes.in_use")) : button(t("common.delete"), () => remove(x), "small-btn danger"))))))
         : el("section", { class: "card" }, el("p", {}, t("volumes.none"))));
     if (!rows.length) return;
     const sizes = (await getJSON("/api/volumes/sizes")).data;

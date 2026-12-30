@@ -12,6 +12,7 @@ import importlib
 from datetime import timedelta
 
 from flask import Flask, abort, jsonify, render_template, request
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException
 
 from dac.core import admins, auth, i18n, nodes, ops, sessions
@@ -21,6 +22,14 @@ from dac.modules.registry import MODULES, nav
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+
+
+class _Sessions(SecureCookieSessionInterface):
+    """화면 코드(static)에는 쿠키를 넣지 않는다. 넣으면 브라우저가 화면을 옮길 때마다 모두 다시 받는다."""
+
+    def save_session(self, app, session, response):
+        if request.endpoint != "static":
+            super().save_session(app, session, response)
 
 
 def create_app(config: dict | None = None) -> Flask:
@@ -35,6 +44,7 @@ def create_app(config: dict | None = None) -> Flask:
         JSON_AS_ASCII=False,
     )
     app.config.update(config or {})
+    app.session_interface = _Sessions()
     for bp in (i18n.bp, auth.bp, sessions.bp, admins.bp):
         app.register_blueprint(bp)
     for m in MODULES:
@@ -57,7 +67,8 @@ def create_app(config: dict | None = None) -> Flask:
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "same-origin"
-        resp.headers["Cache-Control"] = "no-store"
+        # 화면 코드에는 개인 정보가 없다. 저장해 두고, 바뀌었는지만 묻게 한다 (바뀌지 않았으면 304)
+        resp.headers["Cache-Control"] = "no-cache" if request.endpoint == "static" else "no-store"
         resp.headers["Content-Security-Policy"] = CSP
         return resp
 

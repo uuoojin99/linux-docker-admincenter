@@ -203,6 +203,8 @@ def guard():
     """app.before_request 로 등록: Host, 세션 만료, CSRF, 로그인 검사."""
     if not _host_ok():
         return "Bad host", 400, {"Content-Type": "text/plain; charset=utf-8"}
+    if request.endpoint == "static":   # 누구나 볼 수 있는 화면 코드. 세션을 읽으면 쿠키마다 따로 저장된다
+        return None
     _check_session(time.time())
 
     if request.method == "POST" and request.endpoint == "auth.login" and current_user():

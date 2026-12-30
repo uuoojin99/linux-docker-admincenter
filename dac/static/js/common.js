@@ -27,6 +27,7 @@ window.DAC = (() => {
     return e;
   }
 
+  const table = (heads, rows) => el("table", { class: "data-table" }, heads.length ? el("thead", {}, el("tr", {}, heads.map((h) => el("th", {}, h)))) : null, el("tbody", {}, rows));
   const chip = (text, kind) => el("span", { class: `chip ${kind}` }, text);
 
   // 서버를 고르는 화면(자원, 서버)은 주소의 ?server= 를 모든 요청에 붙인다. 첫 화면은 요청마다 직접 붙인다
@@ -74,8 +75,6 @@ window.DAC = (() => {
       while (v >= 1024 && i < UNITS.length - 1) { v /= 1024; i++; }
       return `${v.toFixed(v < 10 && i ? 1 : 0)} ${UNITS[i]}`;
     },
-    rate(n) { return `${fmt.bytes(n)}/s`; },
-    pct(p) { return p == null ? "-" : `${Number(p).toFixed(1)}%`; },
     duration(sec) {
       const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
       return d ? t("time.dhm", { d, h, m }) : h ? t("time.hm", { h, m }) : t("time.m", { m });
@@ -118,11 +117,10 @@ window.DAC = (() => {
   }
 
   // ------------------------------------------------------------ 입력 대화상자
-  // fields: [{name, label, type: text|password|number|select|multi|checkbox|textarea,
+  // fields: [{name, label, type: text|password|number|select|checkbox,
   //           value, options:[{value,label}], required, placeholder, help, attrs}]
   // 반환: Promise<값 객체 | null(취소)>
-  // live(values, form) → Node|string|Promise: 입력이 바뀔 때마다 대화상자 아래쪽 미리보기 영역을 갱신
-  function form({ title, intro = null, fields, submit = t("common.save"), danger = false, validate = null, live = null, noCancel = false, wide = false }) {
+  function form({ title, intro = null, fields, submit = t("common.save"), danger = false, validate = null, noCancel = false, wide = false }) {
     return new Promise((resolve) => {
       const dlg = el("dialog", { class: wide ? "form-dialog wide" : "form-dialog" });
       const errBox = el("p", { class: "error hidden", role: "alert" });
@@ -130,20 +128,15 @@ window.DAC = (() => {
       const rows = fields.map((f) => {
         const id = `f-${f.name}-${Math.random().toString(36).slice(2, 7)}`;
         let input;
-        if (f.type === "select" || f.type === "multi") {
-          input = el("select", { id, ...(f.type === "multi" ? { multiple: "", size: String(Math.min(8, f.options.length || 1)) } : {}) },
-            f.options.map((o) => {
-              const opt = el("option", { value: o.value }, o.label ?? o.value);
-              const sel = f.type === "multi" ? (f.value || []).includes(o.value) : String(f.value ?? "") === String(o.value);
-              if (sel) opt.selected = true;
-              return opt;
-            }));
+        if (f.type === "select") {
+          input = el("select", { id }, f.options.map((o) => {
+            const opt = el("option", { value: o.value }, o.label ?? o.value);
+            opt.selected = String(f.value ?? "") === String(o.value);
+            return opt;
+          }));
         } else if (f.type === "checkbox") {
           input = el("input", { id, type: "checkbox" });
           input.checked = !!f.value;
-        } else if (f.type === "textarea") {
-          input = el("textarea", { id, rows: "3" });
-          input.value = f.value ?? "";
         } else {
           input = el("input", { id, type: f.type || "text", autocomplete: f.type === "password" ? "new-password" : "off" });
           input.value = f.value ?? "";
@@ -156,16 +149,14 @@ window.DAC = (() => {
           return el("div", { class: "field check" }, el("label", { for: id }, input, " ", f.label),
             f.help ? el("small", { class: "muted" }, f.help) : null);
         }
-        let control = input;
-        return el("div", { class: "field" }, el("label", { for: id }, f.label, f.required ? " *" : ""), control,
+        return el("div", { class: "field" }, el("label", { for: id }, f.label, f.required ? " *" : ""), input,
           f.help ? el("small", { class: "muted" }, f.help) : null);
       });
       const ok = el("button", { type: "submit", class: `btn ${danger ? "danger-solid" : "primary"}` }, submit);
       const cancel = el("button", { type: "button", class: "btn" }, t("common.cancel"));
       const f = el("form", { method: "dialog" }, el("h2", {}, title),
         intro ? (intro instanceof Node ? intro : el("p", { class: danger ? "warn-text" : "muted" }, intro)) : null,
-        ...rows, live ? el("div", { class: "live-preview", "aria-live": "polite" }) : null,
-        errBox, el("div", { class: "dialog-actions" }, ...(noCancel ? [ok] : [cancel, ok])));
+        ...rows, errBox, el("div", { class: "dialog-actions" }, ...(noCancel ? [ok] : [cancel, ok])));
       dlg.append(f);
       document.body.append(dlg);
       const values = () => {
@@ -173,8 +164,7 @@ window.DAC = (() => {
         for (const fl of fields) {
           const i = inputs[fl.name];
           if (fl.type === "checkbox") out[fl.name] = i.checked;
-          else if (fl.type === "multi") out[fl.name] = [...i.selectedOptions].map((o) => o.value);
-          else out[fl.name] = i.value.trim ? (fl.type === "password" ? i.value : i.value.trim()) : i.value;
+          else out[fl.name] = fl.type === "password" ? i.value : i.value.trim();
         }
         return out;
       };
@@ -183,7 +173,7 @@ window.DAC = (() => {
         e.preventDefault();
         const v = values();
         for (const fl of fields) {
-          if (fl.required && fl.type !== "checkbox" && (v[fl.name] === "" || (Array.isArray(v[fl.name]) && !v[fl.name].length))) {
+          if (fl.required && fl.type !== "checkbox" && v[fl.name] === "") {
             errBox.textContent = t("common.required", { field: fl.label }); errBox.classList.remove("hidden"); return;
           }
         }
@@ -193,20 +183,6 @@ window.DAC = (() => {
       });
       cancel.addEventListener("click", () => finish(null));
       dlg.addEventListener("cancel", (e) => { e.preventDefault(); finish(null); });
-      if (live) {
-        const box = f.querySelector(".live-preview");
-        let seq = 0;
-        const update = async () => {
-          const my = ++seq;
-          try {
-            const r = await live(values(), f);
-            if (my === seq) box.replaceChildren(r ?? "");
-          } catch (err) { if (my === seq) box.replaceChildren(el("span", { class: "error" }, err.message)); }
-        };
-        f.addEventListener("input", update);
-        f.addEventListener("change", update);
-        update();
-      }
       dlg.showModal();
       const first = Object.values(inputs)[0];
       if (first) first.focus();
@@ -225,15 +201,6 @@ window.DAC = (() => {
 
   function confirmSimple(title, message, submit, danger = false) {
     return form({ title, intro: message, fields: [], submit, danger }).then((v) => v !== null);
-  }
-
-  // 표 정렬 도우미
-  function sortBy(arr, key, dir) {
-    return arr.slice().sort((a, b) => {
-      const x = a[key], y = b[key];
-      const r = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
-      return dir === "desc" ? -r : r;
-    });
   }
 
   const fmtTime = (sec) => sec ? new Date(sec * 1000).toLocaleString(document.documentElement.lang === "ko" ? "ko-KR" : "en-US", { hour12: false }) : "-";
@@ -302,20 +269,6 @@ window.DAC = (() => {
       if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close();
     });
   })();
-
-  // 다른 화면에서 넘겨받은 값 (?key=…): 읽고 주소에서 지운다 (새로고침해도 대화상자가 다시 열리지 않게)
-  function takeParam(...keys) {
-    const u = new URL(location.href);
-    for (const k of keys) {
-      const v = u.searchParams.get(k);
-      if (v) {
-        u.searchParams.delete(k);
-        history.replaceState(null, "", u.pathname + (u.search || "") + u.hash);
-        return { key: k, value: v };
-      }
-    }
-    return null;
-  }
 
   // ------------------------------------------------------------ 오래 걸리는 작업의 진행 상황
   // box 에 단계와 자세한 기록을 보여 주고, 끝나면 onDone(job) 을 부른다. 화면을 닫아도 작업은 계속된다.
@@ -417,7 +370,7 @@ window.DAC = (() => {
   alertBadge();
   setInterval(() => { if (!document.hidden) alertBadge(); }, 60000);
 
-  return { on, link, SERVERS, alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, sortBy, fmtTime, copyText, takeParam };
+  return { on, link, alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, fmtTime, copyText, table };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.

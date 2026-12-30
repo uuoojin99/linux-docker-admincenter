@@ -1,15 +1,10 @@
 "use strict";
 // 이미지: 받기(작업으로 실행), 새 버전 확인, 이름 붙이기, 삭제.
 (() => {
-  const { t, el, chip, fmt, fmtTime, getJSON, send, showError, act, form, confirmTyped, watchJob } = window.DAC;
+  const { t, el, chip, table, button, fmt, fmtTime, getJSON, send, showError, act, form, confirmTyped, watchJob } = window.DAC;
   const box = document.getElementById("images");
   const jobBox = document.getElementById("job");
   const query = (what, image) => getJSON(`/api/images/${what}?image=${encodeURIComponent(image)}`).then((r) => r.data);
-  const button = (label, fn, cls = "small-btn") => {
-    const b = el("button", { type: "button", class: `btn ${cls}` }, label);
-    b.addEventListener("click", () => { b.disabled = true; Promise.resolve(fn(b)).catch(showError).finally(() => { b.disabled = false; }); });
-    return b;
-  };
 
   async function pull(image = "") {
     const v = await form({ title: t("images.pull"), submit: t("images.pull"), fields: [
@@ -22,9 +17,7 @@
   async function detail(ref) {
     const d = await query("inspect", ref);
     await form({ title: ref.slice(0, 80), submit: t("common.close"), noCancel: true, wide: true, fields: [], intro: el("div", {},
-      el("p", {}, `${d.platform} · ${fmt.bytes(d.size)}`), el("div", { class: "table-wrap log-pre" }, el("table", { class: "data-table" },
-        el("thead", {}, el("tr", {}, el("th", {}, t("images.layer")), el("th", {}, t("images.size")))),
-        el("tbody", {}, d.layers.map((l) => el("tr", {}, el("td", { class: "mono" }, l.command), el("td", { class: "nowrap" }, fmt.bytes(l.size)))))))) });
+      el("p", {}, `${d.platform} · ${fmt.bytes(d.size)}`), el("div", { class: "table-wrap log-pre" }, table([t("images.layer"), t("images.size")], d.layers.map((l) => el("tr", {}, el("td", { class: "mono" }, l.command), el("td", { class: "nowrap" }, fmt.bytes(l.size))))))) });
   }
 
   function row(img, ref, tagged) {
@@ -51,9 +44,8 @@
   async function load() {
     const rows = (await getJSON("/api/images")).data;
     box.replaceChildren(el("div", { class: "toolbar" }, button(t("images.pull"), () => pull(), "primary")),
-      rows.length ? el("section", { class: "card table-wrap" }, el("table", { class: "data-table" },
-        el("thead", {}, el("tr", {}, ["name", "size", "created", "used_by"].map((k) => el("th", {}, t(`images.${k}`))), el("th", {}, t("common.actions")))),
-        el("tbody", {}, rows.flatMap((i) => i.tags.length ? i.tags.map((x) => row(i, x, true)) : [row(i, i.id, false)]))))
+      rows.length ? el("section", { class: "card table-wrap" }, table([...["name", "size", "created", "used_by"].map((k) => t(`images.${k}`)), t("common.actions")],
+        rows.flatMap((i) => i.tags.length ? i.tags.map((x) => row(i, x, true)) : [row(i, i.id, false)])))
         : el("section", { class: "card" }, el("p", {}, t("images.none"))));
   }
   document.getElementById("refresh").addEventListener("click", () => load().catch(showError));

@@ -1,7 +1,7 @@
 "use strict";
 // 자원 정리: 지금 쓰지 않는 것을 보여 주고, 고른 것만 하나씩 지운다. 처음에는 다시 만들 수 있는 것만 골라 둔다.
 (() => {
-  const { t, el, fmt, button, getJSON, send, showError, confirmTyped, runEach } = window.DAC;
+  const { t, el, table, fmt, button, getJSON, send, showError, confirmTyped, runEach } = window.DAC;
   const box = document.getElementById("cleanup");
   const resultBox = document.getElementById("results");
   const post = (url, body) => send(url, "POST", body);
@@ -51,7 +51,7 @@
         return el("tr", {}, el("td", {}, el("label", { class: "wrap-any" }, cb, " ", label)), el("td", { class: "nowrap num" }, x.size == null ? t("cleanup.unknown") : fmt.bytes(x.size)));
       });
       return el("section", { class: "card spaced" }, el("h2", {}, t(`cleanup.${kind}`)), el("p", { class: kind === "volumes" ? "warn-text" : "muted small" }, t(`cleanup.${kind}_help`)),
-        el("div", { class: "table-wrap log-pre" }, el("table", { class: "data-table" }, el("tbody", {}, boxes))));
+        el("div", { class: "table-wrap log-pre" }, table([], boxes)));
     });
     box.replaceChildren(...(cards.length ? [el("div", { class: "toolbar" }, go, total), ...cards] : [el("section", { class: "card" }, el("p", {}, t("cleanup.none")))]));
     update();

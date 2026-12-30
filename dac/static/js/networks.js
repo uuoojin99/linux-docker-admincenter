@@ -1,7 +1,7 @@
 "use strict";
 // 네트워크: 목록, 만들기, 컨테이너 연결·해제, 삭제.
 (() => {
-  const { t, el, chip, button, getJSON, send, showError, act, form, confirmTyped } = window.DAC;
+  const { t, el, table, chip, button, getJSON, send, showError, act, form, confirmTyped } = window.DAC;
   const box = document.getElementById("networks");
   const run = (op, body) => act(send(`/api/networks/${op}`, "POST", body), load);
 
@@ -32,13 +32,12 @@
   async function load() {
     const rows = (await getJSON("/api/networks")).data;
     box.replaceChildren(el("div", { class: "toolbar" }, button(t("networks.create"), create, "primary")),
-      el("section", { class: "card table-wrap" }, el("table", { class: "data-table" },
-        el("thead", {}, el("tr", {}, ["name", "subnet", "used_by"].map((k) => el("th", {}, t(`networks.${k}`))), el("th", {}, t("common.actions")))),
-        el("tbody", {}, rows.map((n) => el("tr", {}, el("td", {}, el("b", {}, n.name), " ", n.system ? chip(t("networks.system"), "") : null, n.internal ? chip(t("networks.internal_chip"), "") : null),
+      el("section", { class: "card table-wrap" }, table([...["name", "subnet", "used_by"].map((k) => t(`networks.${k}`)), t("common.actions")],
+        rows.map((n) => el("tr", {}, el("td", {}, el("b", {}, n.name), " ", n.system ? chip(t("networks.system"), "") : null, n.internal ? chip(t("networks.internal_chip"), "") : null),
           el("td", {}, n.subnets.join(", ")), el("td", {}, n.containers.join(", ") || el("span", { class: "muted" }, t("images.unused"))),
           el("td", {}, el("div", { class: "row-actions" }, n.driver === "bridge" ? button(t("networks.connect"), () => connect(n)) : null,
             n.containers.length ? button(t("networks.disconnect"), () => disconnect(n)) : null,
-            !n.system && !n.containers.length ? button(t("common.delete"), () => remove(n), "small-btn danger") : null))))))));
+            !n.system && !n.containers.length ? button(t("common.delete"), () => remove(n), "small-btn danger") : null)))))));
   }
   document.getElementById("refresh").addEventListener("click", () => load().catch(showError));
   load().catch(showError);

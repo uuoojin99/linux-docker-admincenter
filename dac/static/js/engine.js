@@ -1,15 +1,10 @@
 "use strict";
 // 도커 관리: 버전, 설정, 제거. 바꾸는 일은 모두 작업으로 실행하고 진행 상황을 보여 준다.
 (() => {
-  const { t, el, chip, getJSON, send, showError, form, confirmTyped, watchJob } = window.DAC;
+  const { t, el, chip, button, getJSON, send, showError, form, confirmTyped, watchJob } = window.DAC;
   const box = document.getElementById("engine");
   const jobBox = document.getElementById("job");
   const short = (v) => v.replace(/^\d+:/, "").replace(/-.*/, "");
-  const button = (label, fn, cls = "") => {
-    const b = el("button", { type: "button", class: `btn ${cls}` }, label);
-    b.addEventListener("click", () => fn().catch(showError));
-    return b;
-  };
 
   async function watch(job) {
     box.replaceChildren();   // 작업 중에는 다른 버튼을 숨긴다
@@ -48,7 +43,7 @@
             { name: "log_max_size", label: t("engine.log_size"), type: "select", value: sizes[0], options: sizes.map((x) => ({ value: x })) },
             { name: "log_max_file", label: t("engine.log_files"), type: "number", value: c.log_max_file || 3, required: true, help: t("engine.log_help"), attrs: { min: "1", max: "100" } }] });
         if (v) await run("configure", { ...v, log_max_file: Number(v.log_max_file) });
-      }));
+      }, ""));
   }
 
   const removeCard = (e) => el("section", { class: "card spaced" }, el("h2", {}, t("engine.remove_title")), el("p", {}, t("engine.remove_body")),

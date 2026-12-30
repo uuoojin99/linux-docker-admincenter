@@ -252,6 +252,14 @@ class Pages(Base):
             self.assertEqual(self.send("POST", f"/api/containers/web1/stop?server={name}").status_code, 404)
         self.assertEqual(len(srv.journal.entries), n)
 
+    def test_only_static_files_are_kept_by_the_browser(self):
+        self.login()
+        for p in ("/", "/api/servers", "/nodes"):
+            self.assertEqual(self.get(p).headers["Cache-Control"], "no-store", p)
+        r = self.get("/static/js/common.js")
+        self.assertEqual((r.headers["Cache-Control"], r.headers.get("Vary"), r.headers.get("Set-Cookie")), ("no-cache", None, None))   # 쿠키마다 따로 받지 않게
+        self.assertEqual(self.get("/static/js/common.js", headers={"If-Modified-Since": r.headers["Last-Modified"]}).status_code, 304)
+
     def test_four_menus(self):
         self.login()
         for path, tabs in (("/", 0), ("/images", 5), ("/engine", 3), ("/audit", 0)):
