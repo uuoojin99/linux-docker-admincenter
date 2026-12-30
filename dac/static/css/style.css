@@ -231,7 +231,7 @@ progress { width: 100%; accent-color: var(--accent); }
 .log-err { color: var(--danger); }
 .row-actions { display: flex; gap: .35rem; }
 .btn.link-btn { border: 0; background: none; padding: 0; color: var(--primary); font-weight: 600; text-align: left; }
-.job-log { max-height: 18rem; overflow: auto; font-size: .8rem; }
+.job-log { max-height: 18rem; overflow: auto; font-size: .8rem; background: #16181d; color: #dfe3ea; padding: 10px 12px; }
 
 /* 한 번만 보여 주는 키·복구 코드 */
 .secret-text { font-size: 1.05rem; letter-spacing: .06em; user-select: all; }
@@ -337,3 +337,13 @@ h2[tabindex]:focus { outline: none; }
 }
 .cmd { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; } .cmd code { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); overflow-wrap: anywhere; }
 .wrap { overflow-wrap: anywhere; } .fp { font-size: 1.05rem; font-weight: 700; } .wrap-row { flex-wrap: wrap; align-items: flex-start; } #add .prob { margin-top: 14px; } .srv-pick { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; } .srv-pick label { font-weight: 600; }
+
+/* 터미널: 밝은 화면에서도 어둡게. 열려 있는 만큼 본문과 상세를 줄인다 */
+body { --term: 0px; } body.term { --term: min(260px, 38vh); } body.term-fold { --term: 40px; }
+#term { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: var(--term); display: flex; flex-direction: column; background: #16181d; color: #dfe3ea; border-top: 1px solid #3a3f49; }
+#term pre { flex: 1; min-height: 0; margin: 0; padding: 4px 16px 12px; overflow: auto; background: none; border-radius: 0; font-size: 12.5px; overflow-wrap: anywhere; scrollbar-width: thin; } #term.fold pre { display: none; }
+.term-h { display: flex; align-items: center; gap: 10px; flex: none; height: 39px; padding: 0 16px; } .term-h span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#term .btn { background: #262a32; border-color: #3a3f49; color: #dfe3ea; margin: 0; } #term :focus-visible { outline-color: #7aa2ff; outline-offset: -2px; }
+.cmd-l { color: #7aa2ff; font-weight: 700; } .dim-l { color: #9aa1ab; } .ok-l, .term-h .ok { color: #5cc98b; } .bad-l, .term-h .bad { color: #ff8a7a; }
+main { padding-bottom: calc(40px + var(--term)); } #panel { height: calc(100vh - 56px - var(--term)); } .open #panel { bottom: var(--term); } #toasts { bottom: calc(1rem + var(--term)); }
+@media (max-width: 760px) { #toasts { bottom: auto; } }

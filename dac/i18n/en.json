@@ -939,5 +939,11 @@
  "node.remove": "Disconnect",
  "node.remove_title": "Disconnect {name}?",
  "node.remove_body": "It only disappears from this page. Containers and data on the node stay. To block this server completely, run this on the node.",
- "node.removed": "{name} disconnected"
+ "node.removed": "{name} disconnected",
+ "term.title": "Terminal",
+ "term.running": "running",
+ "term.ok": "done ({sec}s)",
+ "term.fail": "failed ({sec}s)",
+ "term.fold": "Fold",
+ "term.open": "Unfold"
 }

@@ -939,5 +939,11 @@
  "node.remove": "연결 해제",
  "node.remove_title": "{name} 연결을 해제할까요?",
  "node.remove_body": "이 화면에서만 사라지고 노드의 컨테이너와 데이터는 그대로입니다. 이 서버의 접속을 완전히 막으려면 노드에서 아래 명령을 실행하세요.",
- "node.removed": "{name} 연결을 해제했습니다"
+ "node.removed": "{name} 연결을 해제했습니다",
+ "term.title": "터미널",
+ "term.running": "실행 중",
+ "term.ok": "끝났습니다 ({sec}초)",
+ "term.fail": "실패했습니다 ({sec}초)",
+ "term.fold": "접기",
+ "term.open": "펼치기"
 }

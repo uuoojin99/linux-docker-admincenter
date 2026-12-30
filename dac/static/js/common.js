@@ -272,6 +272,7 @@ window.DAC = (() => {
 
   // ------------------------------------------------------------ 오래 걸리는 작업의 진행 상황
   // box 에 단계와 자세한 기록을 보여 주고, 끝나면 onDone(job) 을 부른다. 화면을 닫아도 작업은 계속된다.
+  // id.term 이 있으면 기록을 그 함수에 넘긴다 (첫 화면의 터미널)
   async function watchJob(box, id, onDone = null) {
     const title = el("h2", { "aria-live": "polite" }, t(`job.kind.${id.kind || "any"}`));
     const step = el("p", { "aria-live": "polite" }, t("job.queued"));
@@ -279,7 +280,7 @@ window.DAC = (() => {
     const log = el("pre", { class: "job-log" });
     const keep = el("p", { class: "muted small" }, t("job.keep_going"));
     box.replaceChildren(el("section", { class: "card" }, title, step, bar, keep,
-      el("details", {}, el("summary", {}, t("job.details")), log)));
+      id.term ? null : el("details", { open: "" }, el("summary", {}, t("job.details")), log)));
     let offset = 0, misses = 0;
     for (;;) {
       let j;
@@ -293,12 +294,12 @@ window.DAC = (() => {
       }
       title.textContent = t(`job.kind.${j.kind}`);
       if (j.percent != null) { bar.max = 100; bar.value = j.percent; }
-      if (j.log) { log.append(j.log); log.scrollTop = log.scrollHeight; }
+      if (j.log) { if (id.term) id.term(j.log); else { log.append(j.log); log.scrollTop = log.scrollHeight; } }
       const more = j.offset > offset;
       offset = j.offset;
       if (j.state === "queued" || j.state === "running") {
         if (j.step) step.textContent = t(`job.step.${j.step}`);
-        await new Promise((r) => setTimeout(r, 1000));
+        await new Promise((r) => setTimeout(r, 500));
         continue;
       }
       if (more) continue;   // 남은 기록까지 읽는다

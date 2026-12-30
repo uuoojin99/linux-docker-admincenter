@@ -10,7 +10,68 @@
   const ui = { q: "", srv: "", st: "", lines: false, sel: null, hover: null, folded: new Set() };   // sel: {srv, kind: "box" | "stack", name, tab}
   const u = (path, s) => on(path, s.id);
   const fixed = (s) => s.lost || !!s.data?.view;   // 끊겼거나 보기만 되는 서버
-  const track = (s, at, r) => watchJob(at, { ...r.data, server: s.id });
+  // 작업을 지켜보며 출력을 터미널에 보여 준다
+  async function track(s, at, r, name = "") {
+    const w = term(s, name);
+    try {
+      const j = await watchJob(at, { ...r.data, server: s.id, term: w.out });
+      const ok = j.state === "success";
+      w.end(ok, ok ? "" : [t(`job.error.${j.code}`), j.detail].filter(Boolean).join("\n"));
+      return j;
+    } catch (err) { w.end(false, err.message); throw err; }
+  }
+
+  // ------------------------------------------------------------ 터미널: 실행한 명령과 출력. 보기만 하고 입력은 받지 않는다
+  const dock = el("section", { id: "term", "aria-label": t("term.title"), hidden: "" }), screen = el("pre", { tabindex: "0", "aria-label": t("term.title") }), state = el("span", { role: "status" });
+  const FOLD = "dac_term_fold", foldTerm = (v) => { localStorage.setItem(FOLD, v ? "1" : ""); showTerm(); };
+  const foldBtn = button("", () => foldTerm(!dock.classList.contains("fold")), "small-btn");
+  dock.append(el("div", { class: "term-h" }, el("b", {}, t("term.title")), state, foldBtn, button(t("common.close"), () => { dock.hidden = true; document.body.classList.remove("term", "term-fold"); }, "small-btn")), screen);
+  document.body.append(dock);
+  function showTerm() {
+    const f = !!localStorage.getItem(FOLD);
+    dock.hidden = false;
+    dock.classList.toggle("fold", f);
+    document.body.classList.toggle("term", !f);
+    document.body.classList.toggle("term-fold", f);
+    foldBtn.textContent = t(f ? "term.open" : "term.fold");
+    foldBtn.setAttribute("aria-expanded", String(!f));
+    screen.scrollTop = screen.scrollHeight;
+  }
+  function print(text, cls = "") {
+    const stick = screen.scrollHeight - screen.scrollTop - screen.clientHeight < 40;   // 위를 읽고 있으면 내리지 않는다
+    for (const l of text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\n$/, "").split("\n")) screen.append(el("span", { class: cls || (l.startsWith("$ ") ? "cmd-l" : "") }, `${l}\n`));
+    while (screen.childNodes.length > 1500) screen.firstChild.remove();
+    if (stick) screen.scrollTop = screen.scrollHeight;
+  }
+  function term(s, name) {
+    endTail();   // 앞에서 켠 것의 로그가 이 작업의 출력에 섞이지 않게
+    const from = Date.now(), who = [s.name, name].filter(Boolean).join(" · ");
+    state.className = ""; state.textContent = `◌ ${who}: ${t("term.running")}`;
+    showTerm();
+    print(`── ${who} · ${new Date().toLocaleTimeString()}`, "dim-l");
+    return { out: print, end(ok, why = "") {
+      const text = `${ok ? "✓" : "✕"} ${who}: ${t(ok ? "term.ok" : "term.fail", { sec: ((Date.now() - from) / 1000).toFixed(1) })}`;
+      print(why ? `${text}\n${why}` : text, ok ? "ok-l" : "bad-l");
+      state.className = ok ? "ok" : "bad"; state.textContent = text;
+    } };
+  }
+  // 켜고 끈 컨테이너가 남긴 마지막 로그. 켠 직후의 로그도 보이게 잠시 이어서 읽는다
+  let endTail = () => {};
+  function tail(s, c) {
+    endTail();   // 여러 개를 한꺼번에 켜면 마지막 것만 이어서 본다
+    const es = new EventSource(u(`/api/containers/${c.id}/logs?tail=15`, s)), stop = () => { es.close(); clearTimeout(timer); }, timer = setTimeout(stop, 8000);
+    print(`$ docker logs --tail 15 ${c.name}`);
+    es.onmessage = (e) => { const ev = JSON.parse(e.data); if (ev.event === "line") print(ev.line); else if (["end", "closed", "error"].includes(ev.event)) stop(); };
+    es.onerror = stop;
+    endTail = stop;
+  }
+  async function direct(s, c, op, body = {}) {
+    const w = term(s, c.name);
+    print(`$ docker ${op === "remove" ? "rm" : op} ${c.name}`);
+    try { await send(u(`/api/containers/${c.id}/${op}`, s), "POST", body); } catch (err) { w.end(false, err.message); throw err; }
+    w.end(true);
+    if (op !== "remove") tail(s, c);
+  }
   const keyOf = (s, name) => `${s.id}/${name}`;
   const find = (key) => { for (const s of servers) for (const c of s.data?.containers || []) if (keyOf(s, c.name) === key) return [s, c]; return null; };
   const stackOf = (s, name) => (s.data?.stacks || []).find((x) => x.name === name);
@@ -157,15 +218,15 @@
   async function busy(s, names, op, fn) {
     names.forEach((n) => s.busy.set(n, t(DOING[op])));
     refresh();
-    try { return await fn(); } finally { names.forEach((n) => s.busy.delete(n)); await load(s); }
+    try { return await fn(); } finally { names.forEach((n) => s.busy.delete(n)); await load(s, true); }
   }
   async function power(s, c, op) {
     if (op === "stop" && c.restricted && !await confirmSimple(`${c.name}: ${t("containers.op.stop")}`, t("containers.effect.no_return"), t("containers.op.stop"), true)) return;
-    await busy(s, [c.name], op, () => send(u(`/api/containers/${c.id}/${op}`, s), "POST", {})).then(() => toast(t(`box.did.${op}`, { name: c.name })), (err) => toast(`${c.name}: ${t("common.failed")}`, "fail", err.message));
+    await busy(s, [c.name], op, () => direct(s, c, op)).then(() => toast(t(`box.did.${op}`, { name: c.name })), (err) => toast(`${c.name}: ${t("common.failed")}`, "fail", err.message));
   }
   // DAC 로 만든 묶음은 실행기가 순서대로 하고 끝날 때까지 지켜본다
   async function stackJob(s, name, op, body = {}) {
-    const j = await busy(s, membersOf(s, name).map((c) => c.name), op, async () => track(s, el("div"), await send(u(`/api/stacks/${op}`, s), "POST", { name, ...body }))).catch((err) => { toast(`${name}: ${t("common.failed")}`, "fail", err.message); return null; });
+    const j = await busy(s, membersOf(s, name).map((c) => c.name), op, async () => track(s, el("div"), await send(u(`/api/stacks/${op}`, s), "POST", { name, ...body }), name)).catch((err) => { toast(`${name}: ${t("common.failed")}`, "fail", err.message); return null; });
     if (j?.state === "success") toast(t(`box.did.${op}`, { name }));
     else if (j) await form({ title: `${name}: ${t("common.failed")}`, intro: el("div", {}, el("p", {}, t(`job.error.${j.code}`)), j.detail ? el("pre", { class: "job-log" }, j.detail) : null), fields: [], submit: t("common.close"), noCancel: true, wide: true });
     return j?.state === "success";
@@ -175,7 +236,7 @@
     if (op === "stop" && !await confirmSimple(t("box.stop_title", { name }), t("box.stop_body", { n: cs.length }), t("box.stop_all"), true)) return;
     if (stackOf(s, name)) { await stackJob(s, name, op); return; }
     const failed = [];
-    await busy(s, cs.map((c) => c.name), op, () => pool(cs, (c) => send(u(`/api/containers/${c.id}/${op}`, s), "POST", {}).catch((err) => failed.push(`${c.name}: ${err.message}`))));
+    await busy(s, cs.map((c) => c.name), op, () => pool(cs, (c) => direct(s, c, op).catch((err) => failed.push(`${c.name}: ${err.message}`))));
     if (failed.length) toast(`${name}: ${t("common.failed")}`, "fail", failed.join("\n")); else toast(t(`box.did.${op}`, { name }));
   }
   async function removeStack(s, x) {
@@ -187,7 +248,7 @@
     const v = await confirmTyped({ title: t("containers.op.remove"), message: t("containers.effect.remove"), expect: c.name });
     if (!v) return;
     close();
-    await busy(s, [c.name], "remove", () => send(u(`/api/containers/${c.id}/remove`, s), "POST", v)).then(() => toast(t("box.did.remove", { name: c.name })), (err) => toast(`${c.name}: ${t("common.failed")}`, "fail", err.message));
+    await busy(s, [c.name], "remove", () => direct(s, c, "remove", v)).then(() => toast(t("box.did.remove", { name: c.name })), (err) => toast(`${c.name}: ${t("common.failed")}`, "fail", err.message));
   }
 
   // ------------------------------------------------------------ 편집. 쓰던 내용은 다른 탭을 보고 와도 남는다
@@ -214,7 +275,7 @@
         reveal: async (service, k) => (await send(u(`${at}/reveal`, s), "POST", { service, key: k })).data.value,
         version: async (id) => (await getJSON(u(`${at}/versions/${id}`, s))).data,
         apply: async (b, redo, out) => {
-          const j = await busy(s, membersOf(s, name).filter((c) => !redo || redo.includes(c.service)).map((c) => c.name), "apply", async () => track(s, out, await send(u("/api/compose", s), "POST", b)));
+          const j = await busy(s, membersOf(s, name).filter((c) => !redo || redo.includes(c.service)).map((c) => c.name), "apply", async () => track(s, out, await send(u("/api/compose", s), "POST", b), name));
           if (j.state === "success") toast(`${name}: ${t(`ed.did.${j.result.applied}`)}`);
           return j;
         } });
@@ -243,10 +304,10 @@
       const mine = edit = { key: "new", ed: null, node: null };
       mine.ed = editor({ name: d.name, text: d.text, exposure: "local", auto: "local", lan_ip: o.lan_ip, ports: o.ports, versions: [] }, { create: { names: o.names, kept: o.kept, secrets: d.secrets },
         apply: async (b, _redo, at) => {
-          const j = await track(s, at, await send(u("/api/compose", s), "POST", b));
+          const j = await track(s, at, await send(u("/api/compose", s), "POST", b), b.name);
           if (j.state !== "success") return j;
           if (edit === mine) edit = null;
-          await load(s);
+          await load(s, true);
           toast(t("ed.did.created", { name: b.name }));
           if (ui.sel?.kind === "new") { const c = membersOf(s, b.name); open(s, c.length === 1 ? "box" : "stack", c.length === 1 ? c[0].name : b.name); }
           return j;
@@ -262,7 +323,7 @@
         const hints = async () => (await getJSON(u(`/api/images/hints?image=${encodeURIComponent(image)}`, s))).data;
         let h = await hints();
         if (!h.found) {
-          const j = await track(s, out, await send(u("/api/images/pull", s), "POST", { image }));
+          const j = await track(s, out, await send(u("/api/images/pull", s), "POST", { image }), image);
           if (j.state !== "success") return;
           h = await hints();
         }
@@ -334,8 +395,14 @@
       newTab(s, body);
       return;
     }
-    const c = sel.kind === "box" ? s.data.containers.find((x) => x.name === sel.name) : null, x = sel.kind === "stack" ? stackOf(s, sel.name) : null, ms = sel.kind === "stack" ? membersOf(s, sel.name) : [];
-    if (!c && !x && !ms.length) { if (edit?.ed?.working || edit?.ed?.dirty()) return; toast(t("box.gone", { name: sel.name })); close(); return; }
+    let c = sel.kind === "box" ? s.data.containers.find((x) => x.name === sel.name) : null;
+    if (c) sel.of = c.stack && c.service ? [c.stack, c.service] : null;
+    else if (sel.of && (c = s.data.containers.find((x) => x.stack === sel.of[0] && x.service === sel.of[1]))) {   // 설정을 바꿔 새로 만들면 이름이 달라질 수 있다. 같은 서비스를 따라간다
+      sel.name = c.name;
+      history.replaceState(null, "", `#${s.id}/${c.name}`);
+    }
+    const x = sel.kind === "stack" ? stackOf(s, sel.name) : null, ms = sel.kind === "stack" ? membersOf(s, sel.name) : [];
+    if (!c && !x && !ms.length) { if (s.busy.size || edit?.ed?.working || edit?.ed?.dirty()) return; toast(t("box.gone", { name: sel.name })); close(); return; }
     const sig = JSON.stringify(c ? [status(s, c), c.id, c.state, c.ports, c.networks, c.limit, c.problem, sel.tab, s.data.view] : [x, ms.map((m) => [m.name, status(s, m)]), sel.tab, s.data.view]);
     if (sig === drawn) { if (c && sel.tab === "sum") live(s, c); return; }
     const keep = panel.contains(document.activeElement) ? document.activeElement.dataset.tab || (document.activeElement.tagName === "BUTTON" ? document.activeElement.textContent : null) : null;
@@ -399,19 +466,22 @@
     }, () => {});
   }
   // 그래프는 30초마다 다시 읽는다. 보고 있는 값을 지우지 않게 마우스가 올라가 있으면 둔다
-  async function live(s, c) {
+  async function live(s, c, picked = false) {   // picked: 기간을 직접 골랐다. 마우스가 위에 있어도 바꾼다
     const nums = panel.querySelector(".p-nums");
-    if (!nums || Date.now() - charted < 30000 || nums.matches(":hover") || nums.contains(document.activeElement) && charted) return;
+    if (!nums || !picked && (Date.now() - charted < 30000 || nums.matches(":hover") || nums.contains(document.activeElement) && charted)) return;
     charted = Date.now();
+    const want = period, seg = el("div", { class: "seg", role: "group", "aria-label": t("monitor.period") }, ["hour", "day", "week", "quarter"].map((p) => {
+      const b = el("button", { type: "button", class: `seg-item${p === period ? " on" : ""}`, "aria-pressed": String(p === period), "data-p": p }, t(`monitor.period.${p}`));
+      b.addEventListener("click", () => { period = p; live(s, c, true); });
+      return b;
+    }));
+    if (nums.querySelector(".seg")) { const had = nums.querySelector(".seg").contains(document.activeElement); nums.querySelector(".seg").replaceWith(seg); if (had) seg.querySelector(".on").focus(); } else nums.replaceChildren(seg);   // 그래프는 새 값이 올 때까지 둔다
+    let show;
     try {
-      const d = (await getJSON(u(`/api/monitor/points?name=${encodeURIComponent(c.name)}&period=${period}`, s))).data;
-      const seg = el("div", { class: "seg", role: "group", "aria-label": t("monitor.period") }, ["hour", "day", "week", "quarter"].map((p) => {
-        const b = el("button", { type: "button", class: `seg-item${p === period ? " on" : ""}`, "aria-pressed": String(p === period) }, t(`monitor.period.${p}`));
-        b.addEventListener("click", () => { period = p; charted = 0; b.blur(); nums.replaceChildren(); live(s, c); });
-        return b;
-      }));
-      nums.replaceChildren(seg, chart(d, "CPU", 1, "pct", panel.clientWidth - 70), chart(d, t("monitor.mem"), 2, "bytes", panel.clientWidth - 70));
-    } catch (err) { nums.replaceChildren(el("p", { class: "muted" }, err.message)); }
+      const d = (await getJSON(u(`/api/monitor/points?name=${encodeURIComponent(c.name)}&period=${want}`, s))).data;
+      show = [chart(d, "CPU", 1, "pct", panel.clientWidth - 70), chart(d, t("monitor.mem"), 2, "bytes", panel.clientWidth - 70)];
+    } catch (err) { show = [el("p", { class: "muted" }, err.message)]; }
+    if (seg.isConnected) nums.replaceChildren(seg, ...show);   // 그사이 다른 기간을 골랐으면 버린다
   }
 
   function logTab(s, c, body) {
@@ -497,7 +567,9 @@
   // ------------------------------------------------------------ 읽기
   const section_visible = (s) => s.data?.state === "ready" ? !((ui.q || ui.st) && !s.data.containers.some((c) => shown(s, c))) : !!s.data || s.lost;
   function refresh(force = false) { draw(force); drawPanel(); }
-  async function load(s) {
+  // fresh: 작업이 끝난 뒤. 이미 읽고 있던 것은 작업 도중의 모습일 수 있어 한 번 더 읽는다
+  async function load(s, fresh = false) {
+    if (s.loading) { await s.loading; if (!fresh) return; }
     if (s.loading) return s.loading;
     s.loading = (async () => {
       const was = s.data?.state;
@@ -512,7 +584,7 @@
     })();
     return s.loading;
   }
-  const loadAll = () => Promise.all(servers.map(load));
+  const loadAll = () => Promise.all(servers.map((s) => load(s)));
 
   function drawBar() {
     const q = el("input", { type: "search", placeholder: t("box.find"), "aria-label": t("box.find") });
@@ -556,7 +628,7 @@
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden && !document.querySelector("dialog[open]")) close(); });
   new ResizeObserver(() => requestAnimationFrame(wires)).observe(area);
-  window.addEventListener("pagehide", stopLogs);
+  window.addEventListener("pagehide", () => { stopLogs(); endTail(); });
   setInterval(() => { if (!document.hidden) loadAll(); }, EVERY);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) loadAll(); });
 
