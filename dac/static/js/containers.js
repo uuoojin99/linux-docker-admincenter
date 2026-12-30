@@ -271,7 +271,7 @@
     const mine = edit = { key, ed: null, node: el("div", { class: "ed-box" }, el("p", { class: "muted" }, t("common.loading"))) };
     body.replaceChildren(mine.node);
     source().then((data) => {
-      mine.ed = editor(data, { svc, reload: source,
+      mine.ed = editor(data, { svc, reload: source, ...picks(s),
         reveal: async (service, k) => (await send(u(`${at}/reveal`, s), "POST", { service, key: k })).data.value,
         version: async (id) => (await getJSON(u(`${at}/versions/${id}`, s))).data,
         apply: async (b, redo, out) => {
@@ -282,29 +282,29 @@
       mine.node.replaceChildren(mine.ed.node);
     }).catch((err) => { if (edit === mine) edit = null; mine.node.replaceChildren(el("p", { class: "error" }, err.message)); });
   }
-  // ------------------------------------------------------------ 만들기: 이미지 이름만 넣으면 나머지는 기본값을 채워 편집기를 연다
-  const NEEDS = { postgres: "POSTGRES_PASSWORD", mysql: "MYSQL_ROOT_PASSWORD", mariadb: "MARIADB_ROOT_PASSWORD" };   // 없으면 켜지지 않는 이미지
-  const DB_PORTS = [1433, 1521, 3306, 5432, 6379, 9042, 9200, 11211, 27017];
-  const randomText = () => { const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; return Array.from(crypto.getRandomValues(new Uint32Array(20)), (x) => a[x % a.length]).join(""); };
-  function starter(image, hints, o) {
-    const base = image.split("@")[0].split("/").pop().split(":")[0].toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 30) || "app";
-    let name = base, n = 1;
-    while (o.names.includes(name) || o.kept.includes(name)) name = `${base}-${++n}`;
-    const used = new Set(o.ports), free = (p) => { let h = p < 1024 ? 8080 : p; while (used.has(h)) h++; used.add(h); return h; };
-    const ports = hints.ports.filter((p) => !DB_PORTS.includes(p)).slice(0, 2).map((p) => `      - "127.0.0.1:${free(p)}:${p}"`), keys = [];
-    const vols = hints.volumes.map((v) => { const k = v.split("/").pop().toLowerCase().replace(/[^a-z0-9_-]/g, "") || "data"; let key = k, i = 1; while (keys.includes(key)) key = k + ++i; keys.push(key); return `      - ${key}:${v}`; });
-    const need = NEEDS[base], part = (k, rows) => rows.length ? [`    ${k}:`, ...rows] : [];
-    return { name, secrets: need ? { [base]: { [need]: randomText() } } : {},
-      text: ["services:", `  ${base}:`, `    image: ${image}`, `    container_name: ${name}`, ...part("ports", ports), ...part("environment", need ? [`      ${need}: "***"`] : []), ...part("volumes", vols), "    restart: unless-stopped", ...(keys.length ? ["", "volumes:", ...keys.map((k) => `  ${k}:`)] : []), ""].join("\n") };
-  }
-  function newTab(s, body) {
-    const out = el("div", {}), list = el("datalist", { id: "new-images" }), img = el("input", { type: "text", id: "new-image", list: "new-images", placeholder: "nginx:1.30", autocomplete: "off", spellcheck: "false" });
-    const edits = async (make) => {
-      const o = (await getJSON(u("/api/compose/options", s))).data, d = make(o);
-      const mine = edit = { key: "new", ed: null, node: null };
-      mine.ed = editor({ name: d.name, text: d.text, exposure: "local", auto: "local", lan_ip: o.lan_ip, ports: o.ports, versions: [] }, { create: { names: o.names, kept: o.kept, secrets: d.secrets },
-        apply: async (b, _redo, at) => {
-          const j = await track(s, at, await send(u("/api/compose", s), "POST", b), b.name);
+  // ------------------------------------------------------------ 만들기: 빈 편집기를 바로 연다
+  // 편집기의 '서비스 추가'가 쓰는 것: 이 서버에 있는 이미지 이름, 이미지의 포트와 볼륨 (없으면 내려받는다)
+  const picks = (s) => ({
+    images: async () => (await getJSON(u("/api/images", s))).data.flatMap((i) => i.tags),
+    hints: async (image, at) => {
+      const ask = async () => (await getJSON(u(`/api/images/hints?image=${encodeURIComponent(image)}`, s))).data, h = await ask();
+      if (h.found) return h;
+      const j = await track(s, at, await send(u("/api/images/pull", s), "POST", { image }), image);
+      return j.state === "success" ? ask() : null;
+    } });
+  async function newTab(s, body) {
+    const kept = edit?.key === "new" ? edit.ed?.draft() : null;   // 서버를 바꿔 고르거나 만들기를 다시 눌러도 쓰던 것을 남긴다
+    const can = servers.filter(ready), srv = el("select", { id: "new-server" }, can.map((x) => el("option", { value: x.id }, x.name))), at = el("div", { class: "ed-box" }, el("p", { class: "muted" }, t("common.loading")));
+    srv.value = s.id;
+    srv.addEventListener("change", () => { if (edit?.ed?.working) srv.value = s.id; else open(can.find((x) => x.id === srv.value), "new", ""); });
+    body.replaceChildren(can.length > 1 ? el("div", { class: "f ed-name" }, el("label", { for: "new-server" }, t("new.server")), srv) : "", at);
+    const mine = edit = { key: "new", ed: kept ? { draft: () => kept, dirty: () => !!kept.text } : null };   // 읽는 동안에도 쓰던 것을 잃지 않게
+    try {
+      const o = (await getJSON(u("/api/compose/options", s))).data;
+      if (edit !== mine || !at.isConnected) return;
+      mine.ed = editor({ name: "", text: "", exposure: "local", auto: "local", lan_ip: o.lan_ip, ports: o.ports, versions: [] }, { ...picks(s), create: { names: o.names, kept: o.kept, draft: kept },
+        apply: async (b, _redo, out) => {
+          const j = await track(s, out, await send(u("/api/compose", s), "POST", b), b.name);
           if (j.state !== "success") return j;
           if (edit === mine) edit = null;
           await load(s, true);
@@ -312,32 +312,9 @@
           if (ui.sel?.kind === "new") { const c = membersOf(s, b.name); open(s, c.length === 1 ? "box" : "stack", c.length === 1 ? c[0].name : b.name); }
           return j;
         } });
-      layout.classList.add("wide");
-      body.replaceChildren(mine.ed.node);
-    };
-    const next = button(t("new.next"), async (b) => {
-      const image = img.value.trim();
-      if (!image) { img.focus(); return; }
-      b.disabled = true;
-      try {
-        const hints = async () => (await getJSON(u(`/api/images/hints?image=${encodeURIComponent(image)}`, s))).data;
-        let h = await hints();
-        if (!h.found) {
-          const j = await track(s, out, await send(u("/api/images/pull", s), "POST", { image }), image);
-          if (j.state !== "success") return;
-          h = await hints();
-        }
-        if (ui.sel?.kind === "new") await edits((o) => starter(image, h, o));
-      } finally { b.disabled = false; }
-    }, "primary");
-    img.addEventListener("keydown", (e) => { if (e.key === "Enter") next.click(); });
-    getJSON(u("/api/images", s)).then((r) => list.append(...r.data.flatMap((i) => i.tags).map((x) => el("option", { value: x })))).catch(() => {});
-    const can = servers.filter(ready), srv = el("select", { id: "new-server" }, can.map((x) => el("option", { value: x.id }, x.name)));
-    srv.value = s.id;
-    srv.addEventListener("change", () => open(can.find((x) => x.id === srv.value), "new", ""));
-    body.replaceChildren(can.length > 1 ? el("div", { class: "f" }, el("label", { for: "new-server" }, t("new.server")), srv) : "", el("div", { class: "f" }, el("label", { for: "new-image" }, t("new.image")), el("div", { class: "row" }, img, next), list, el("p", { class: "muted small" }, t("new.image_help"))), out,
-      el("div", { class: "f spaced-top" }, el("p", {}, t("new.or")), button(t("new.paste"), () => edits(() => ({ name: "", text: "", secrets: {} })), "")));
-    img.focus();
+      at.replaceChildren(mine.ed.node);
+      mine.ed.focus();
+    } catch (err) { at.replaceChildren(el("p", { class: "error" }, err.message)); }
   }
   function yamlTab(s, c, body) {   // DAC 묶음이 아닌 것: 보기만
     const pre = el("pre", { class: "yaml-ro", tabindex: "0" }, t("common.loading"));
@@ -389,7 +366,7 @@
     if (!s?.data?.containers) return;
     if (sel.kind === "new") {
       if (drawn === "new") return;
-      drawn = "new"; stopLogs(); panel.hidden = false; layout.classList.add("open"); layout.classList.remove("wide");
+      drawn = "new"; stopLogs(); panel.hidden = false; layout.classList.add("open", "wide");
       const body = el("div", { class: "p-body" });
       panel.replaceChildren(...head(t("box.make"), null, s.name, []), body);
       newTab(s, body);

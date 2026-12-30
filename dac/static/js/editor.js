@@ -111,6 +111,33 @@ window.DAC.Yaml = (() => {
     return L.join("\n");
   }
 
+  // 서비스를 맨 뒤에 더한다. body 는 두 칸 들여 쓴 줄들
+  function addService(text, name, body, vols) {
+    if (!text.trim()) text = ["services:", `  ${name}:`, ...body, ""].join("\n");
+    else {
+      const { L, top, svcs } = scan(text), pad = " ".repeat(ind(L[Object.values(svcs)[0].start]));
+      L.splice(top.services.end, 0, `${pad}${name}:`, ...body.map((l) => pad + l.slice(2)));
+      text = L.join("\n");
+    }
+    return vols.reduce(addVolume, text);
+  }
+  // 더했던 서비스를 뺀다. 함께 더한 볼륨도 다른 서비스가 쓰지 않으면 뺀다. keep: 원래 있던 볼륨
+  function dropService(text, name, keep) {
+    const { L, svcs } = scan(text), used = (n) => L.slice(svcs[n].keys.volumes?.start ?? 0, svcs[n].keys.volumes?.end ?? 0).join("\n");
+    if (Object.keys(svcs).length === 1) return "";
+    const mine = used(name), rest = Object.keys(svcs).filter((n) => n !== name).map(used).join("\n"), has = (x, v) => new RegExp(`(^|[^\\w.-])${v.replace(/\./g, "\\.")}([^\\w.-]|$)`).test(x);
+    L.splice(svcs[name].start, svcs[name].end - svcs[name].start);
+    const v = scan(L.join("\n")).top.volumes;
+    if (v && !v.value) {
+      const gone = new Set();
+      for (let i = v.start + 1; i < v.end; i++) { const m = L[i].trim().match(/^([\w.-]+):$/); if (m && !keep.includes(m[1]) && has(mine, m[1]) && !has(rest, m[1]) && !(i + 1 < v.end && ind(L[i + 1]) > ind(L[i]))) gone.add(i); }
+      if (gone.size && L.slice(v.start + 1, v.end).every((l, i) => blank(l) || gone.has(v.start + 1 + i))) { gone.add(v.start); if (v.start && !L[v.start - 1].trim()) gone.add(v.start - 1); }
+      return L.filter((_, i) => !gone.has(i)).join("\n");
+    }
+    return L.join("\n");
+  }
+  const volumes = (text) => { const { L, top } = scan(text), v = top.volumes; return v ? L.slice(v.start, v.end).join("\n").match(/[\w.-]+(?=["']?:)/g) || [] : []; };
+
   function mem(s) {
     const m = String(s).toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(b|k|m|g)?b?$/);
     return m ? Math.round(m[1] * { b: 1, k: 2 ** 10, m: 2 ** 20, g: 2 ** 30 }[m[2] || "b"] / 2 ** 20) : null;
@@ -170,22 +197,28 @@ window.DAC.Yaml = (() => {
     for (let i = 0, j = 0; j < B.length;) if (i < A.length && A[i] === B[j]) { i++; j++; } else if (i < A.length && D[i + 1][j] >= D[i][j + 1]) i++; else out.add(from + j++);
     return out;
   }
-  return { scan, read, rows, setRows, setOne, addVolume, parts, exposure, denied, changed, mem, scopeOf, q, unq };
+  return { scan, read, rows, setRows, setOne, addVolume, addService, dropService, volumes, parts, exposure, denied, changed, mem, scopeOf, q, unq };
 })();
 
 // data: /api/stacks/<이름>/source 의 응답. opt: {svc, reveal(service, key), version(id), reload(), apply(body, 다시 만들 서비스들, 진행을 보여 줄 자리)}
-// 새로 만들 때는 opt.create 에 {names: 쓸 수 없는 이름, kept: 데이터가 남은 이름, secrets: {서비스: {이름: 값}}}
+// 새로 만들 때는 opt.create 에 {names: 쓸 수 없는 이름, kept: 데이터가 남은 이름, draft: 쓰던 것}
+// 서비스 추가: opt.images() 는 추천할 이름들, opt.hints(이미지, 진행을 보여 줄 자리) 는 {ports, volumes} 또는 null
 window.DAC.editor = (data, opt) => {
   const { t, el, button, fmt, fmtTime, showError, Yaml: Y } = window.DAC;
   const MASK = "***", LIVE = ["mem_limit", "cpus", "restart"], STEPS = [32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 8192];
   const isSecret = (k, v) => !(/_FILE$/i.test(k) && v.startsWith("/")) && (/PASS|SECRET|TOKEN|KEY|CREDENTIAL|PRIVATE/i.test(k) || /:\/\/[^/\s:@]*:[^@\s]+@/.test(v));
-  const ed = { text: data.text, svc: opt.svc, fresh: opt.create?.secrets || {}, seen: {}, version: null, backup: true, err: null, model: null, working: false };
-  const form = el("div", { class: "ed-form" }), pre = el("pre", { "aria-hidden": "true" }), ta = el("textarea", { spellcheck: "false", autocapitalize: "off", autocomplete: "off", wrap: "off", "aria-label": t("ed.yaml") });
+  const ed = { text: data.text, svc: opt.svc, fresh: {}, seen: {}, version: null, backup: true, err: null, model: null, working: false };
+  const NEEDS = { postgres: "POSTGRES_PASSWORD", mysql: "MYSQL_ROOT_PASSWORD", mariadb: "MARIADB_ROOT_PASSWORD" };   // 없으면 켜지지 않는 이미지
+  const DB_PORTS = [1433, 1521, 3306, 5432, 6379, 9042, 9200, 11211, 27017];
+  const randomText = () => { const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; return Array.from(crypto.getRandomValues(new Uint32Array(20)), (x) => a[x % a.length]).join(""); };
+  const form = el("div", { class: "ed-fields" }), svcs = el("div", {}), pre = el("pre", { "aria-hidden": "true" }), ta = el("textarea", { spellcheck: "false", autocapitalize: "off", autocomplete: "off", wrap: "off", "aria-label": t("ed.yaml") });
   const code = el("div", { class: "code" }, pre, ta), errs = el("p", { class: "error small", role: "alert" }), sum = el("div", { class: "ed-sum", "aria-live": "polite" }), job = el("div", {});
   const undo = button(t("ed.undo"), () => reset(), ""), go = button(t(opt.create ? "ed.make" : "ed.apply"), apply, "primary");
   const name = el("input", { type: "text", id: "ed-name", maxlength: 40, autocomplete: "off", spellcheck: "false" }), top = opt.create ? el("div", { class: "f ed-name" }, el("label", { for: "ed-name" }, t("ed.name")), name) : null;
   const olds = el("select", { "aria-label": t("ed.versions") });
-  const node = el("div", { class: "ed-wrap" }, top, el("div", { class: "ed" }, form, el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), olds), code, errs)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
+  const names = el("datalist", { id: "new-images" }), img = el("input", { type: "text", id: "new-image", list: "new-images", placeholder: "nginx:1.30", autocomplete: "off", spellcheck: "false" }), plus = button(t("ed.add_go"), add, "primary");
+  const adder = el("div", { class: "f ed-add", hidden: "" }, el("label", { for: "new-image" }, t("ed.add_image")), el("div", { class: "row" }, img, plus), names, el("p", { class: "muted small" }, t("ed.add_help")));
+  const node = el("div", { class: "ed-wrap" }, top, el("div", { class: "ed" }, el("div", { class: "ed-form" }, svcs, adder, form), el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), olds), code, errs)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
   const fresh = () => (ed.fresh[ed.svc] ||= {}), seen = () => (ed.seen[ed.svc] ||= {}), dirty = () => ed.text !== data.text || !!ed.version || Object.values(ed.fresh).some((o) => Object.keys(o).length);
 
   function parse() {
@@ -215,10 +248,10 @@ window.DAC.editor = (data, opt) => {
   function changes() {
     let a, b;
     try { a = Y.parts(data.text); b = Y.parts(ed.text); } catch { return { unknown: true, redo: null, live: [], notes: [], data: true }; }
-    const out = { redo: [], live: [], notes: [], data: false }, short = (x) => x.replace(/^[^:]+:\s*/, "").replace(/\s*\n\s*/g, " ");
+    const out = { redo: [], live: [], notes: [], added: [], data: false }, short = (x) => x.replace(/^[^:]+:\s*/, "").replace(/\s*\n\s*/g, " ");
     for (const n of Object.keys(b.svcs)) {
       const o = a.svcs[n], s = b.svcs[n], pre_ = Object.keys(b.svcs).length > 1 ? `${n} ` : "";
-      if (!o) { out.redo.push(n); out.notes.push(t("ed.added", { name: n })); continue; }
+      if (!o) { out.redo.push(n); out.added.push(n); out.notes.push(t("ed.added", { name: n })); continue; }
       const keys = [...new Set([...Object.keys(o), ...Object.keys(s)])].filter((k) => o[k] !== s[k]), secret = Object.keys(ed.fresh[n] || {});
       if (secret.length && !keys.includes("environment")) keys.push("environment");
       if (!keys.length) continue;
@@ -229,7 +262,7 @@ window.DAC.editor = (data, opt) => {
     }
     const gone = Object.keys(a.svcs).filter((n) => !b.svcs[n]);
     for (const n of gone) out.notes.push(t("ed.removed", { name: n }));
-    if (a.top !== b.top) { out.notes.push(t("ed.top")); if (!out.redo.length) out.redo.push(...Object.keys(b.svcs)); }
+    if (a.top !== b.top) { out.notes.push(t("ed.top")); const more = b.top.split("\n"); if (!out.redo.length || out.added.length && !a.top.split("\n").every((l) => !l || more.includes(l))) out.redo = Object.keys(b.svcs); }   // 있던 것을 고쳤으면 모두 다시 만들 수 있다
     if (gone.length || ed.version) out.redo.push(...out.live.splice(0));
     out.gone = gone.length > 0;
     return out;
@@ -250,7 +283,7 @@ window.DAC.editor = (data, opt) => {
     sum.className = `ed-sum ${cls}`;
     sum.replaceChildren(el("b", {}, head), ...lines.map((x) => el("span", {}, x)));
     ed.useBackup = () => false;
-    undo.hidden = true; go.disabled = !["live", "re"].includes(cls) || ed.working;
+    undo.hidden = true; go.disabled = !["live", "re"].includes(cls) || ed.working || ed.adding;
   }
   function foot() {
     const ch = opt.create ? {} : changes(), dirt = dirty(), no = ed.err ? [] : Y.denied(ed.text), clash = ed.err ? null : ed.list.flatMap((n) => Y.read(ed.text, n).ports || []).find((p) => p.host && data.ports.includes(+p.host));
@@ -261,6 +294,7 @@ window.DAC.editor = (data, opt) => {
     else if (clash) { cls = "no"; ok = false; head = `✕ ${t("ed.clash", { port: clash.host })}`; lines.length = 0; }
     else if (!dirt) head = "";
     else if (ch.unknown) { cls = "re"; head = `↻ ${t("ed.unknown")}`; }
+    else if (ch.added.length && ch.redo.length === ch.added.length && !ch.gone && !ed.version) { cls = "live"; head = `✓ ${t("ed.only_new", { names: ch.added.join(", ") })}`; }
     else if (ch.redo.length || ch.gone || ed.version) { cls = "re"; head = `↻ ${t("ed.redo", { names: ch.redo.join(", ") || "-" })}`; }
     else if (ch.live.length) { cls = "live"; head = `✓ ${t("ed.live")}`; }
     else head = t("ed.comment");
@@ -273,7 +307,7 @@ window.DAC.editor = (data, opt) => {
     ed.useBackup = () => !!bk?.checked;
     sum.className = `ed-sum ${cls}`;
     sum.replaceChildren(...[head ? el("b", {}, head) : el("span", { class: "muted" }, t("ed.same")), ...lines.map((x) => el("span", {}, x)), bk ? el("label", { class: "chk" }, bk, t("ed.backup")) : null].filter(Boolean));
-    undo.disabled = !dirt || ed.working; go.disabled = !ok || ed.working;
+    undo.disabled = !dirt || ed.working || ed.adding; go.disabled = !ok || ed.working || ed.adding;
   }
 
   // ------------------------------------------------------------ 설정 → YAML
@@ -330,8 +364,73 @@ window.DAC.editor = (data, opt) => {
       return el("div", { class: "row" }, name, "→", input(v.target, t("ed.vol_target"), (x) => { v.target = x; set(v, i); }), drop(t("ed.drop", { name: v.name }), () => delRow("volumes", i)));
     }), button(`+ ${t("box.volumes")}`, () => { let n = "data", i = 1; while (new RegExp(`\\b${n}\\b`).test(ed.text.replace(/\/\S*/g, ""))) n =   /* 다른 서비스의 볼륨을 함께 쓰지 않게 */ `data${++i}`; addRow("volumes", () => `${n}:/data${i > 1 ? i : ""}`, true); put((x) => Y.addVolume(x, n)); draw("vol"); }));
   }
+  // ------------------------------------------------------------ 서비스 고르기, 추가, 추가한 것 빼기
+  const had = () => { try { return Object.keys(Y.scan(data.text).svcs); } catch { return []; } };
+  function openAdd(on) {
+    adder.hidden = !on;
+    if (on && !names.childNodes.length) opt.images().then((l) => names.replaceChildren(...l.map((x) => el("option", { value: x }))), () => {});
+  }
+  function drawServices() {
+    const empty = !ed.text.trim();
+    if (empty) openAdd(true); else if (ed.err) openAdd(false);
+    svcs.hidden = !!ed.err;
+    if (ed.err) return;
+    const more = button(`+ ${t("ed.add")}`, () => { openAdd(adder.hidden); more.setAttribute("aria-expanded", String(!adder.hidden)); if (!adder.hidden) img.focus(); });
+    more.setAttribute("aria-expanded", String(!adder.hidden));
+    svcs.replaceChildren(field("ed.service", "ed.help.service", el("div", { class: "row svc" },
+      ed.list.length > 1 ? select(ed.list.map((n) => [n, n]), ed.svc, t("ed.service"), (v) => { ed.svc = v; parse(); paint(); draw(); foot(); }) : el("b", {}, ed.svc),
+      had().includes(ed.svc) ? null : drop(t("ed.drop", { name: ed.svc }), remove), more),
+    ed.list.length > 1 ? el("p", { class: "muted small" }, t("ed.reach", { name: ed.svc })) : null));
+  }
+  function remove() {   // 아직 만들지 않은 것만
+    let old = [];
+    try { old = Y.volumes(data.text); } catch { /* 빈 글 */ }
+    delete ed.fresh[ed.svc]; delete ed.seen[ed.svc];
+    ed.text = Y.dropService(ed.text, ed.svc, old);
+    parse();
+    if (opt.create && !ed.err && ed.list.length === 1 && ed.linked && !Y.scan(ed.text).svcs[ed.svc].keys.container_name) ed.text = Y.setOne(ed.text, ed.svc, "container_name", ed.linked);
+    parse(); paint(); foot();
+  }
+  async function add() {
+    const image = img.value.trim();
+    if (!image) { img.focus(); return; }
+    ed.adding = plus.disabled = true; foot();
+    try {
+      const h = await opt.hints(image, job);
+      if (!h) return;   // 내려받지 못한 이유는 job 자리에 있다
+      job.replaceChildren();
+      parse();
+      if (ed.err && ed.text.trim()) { showError(new Error(t("ed.add_err"))); return; }   // 그사이 글을 고치다 만 것
+      insert(image, h);
+      img.value = ""; openAdd(false);
+      parse(); paint(true); draw(); foot();
+      svcs.querySelector(".btn")?.focus();
+    } finally { ed.adding = plus.disabled = false; foot(); }
+  }
+  // 이미지 이름과 이미지가 알려 준 포트·볼륨으로 서비스 하나를 쓴다
+  function insert(image, h) {
+    const first = !ed.text.trim(), list = first ? [] : ed.list, uniq = (x, no, sep = "-") => { let n = x, i = 1; while (no(n)) n = `${x}${sep}${++i}`; return n; };
+    const base = image.split("@")[0].split("/").pop().split(":")[0].toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 30) || "app", svc = uniq(base, (n) => list.includes(n));
+    if (first && !data.name) name.value = data.name = uniq(base, (n) => opt.create.names.includes(n) || opt.create.kept.includes(n));
+    const used = new Set([...data.ports, ...(ed.text.match(/\d+(?=:\d)/g) || []).map(Number)]), free = (p) => { let n = p < 1024 ? 8080 : p; while (used.has(n)) n++; used.add(n); return n; };
+    const vols = [], old = first ? [] : Y.volumes(ed.text), need = NEEDS[base], part = (k, rows) => rows.length ? [`    ${k}:`, ...rows] : [];
+    const ports = h.ports.filter((p) => !DB_PORTS.includes(p)).slice(0, 2).map((p) => `      - "127.0.0.1:${free(p)}:${p}"`);
+    const mounts = h.volumes.map((v) => { const k = uniq(v.split("/").pop().replace(/[^A-Za-z0-9_-]/g, "").replace(/^[^A-Za-z0-9]+/, "").toLowerCase() || "data", (n) => vols.includes(n) || old.includes(n), ""); vols.push(k); return `      - ${k}:${v}`; });
+    let nets = [];
+    if (!first) {   // 지금 보고 있는 서비스와 같은 네트워크에 넣어야 서로 닿는다
+      const { L, svcs: all } = Y.scan(ed.text), g = Y.rows(L, all[ed.svc].keys.networks);
+      if (g?.list) nets = g.rows.map((r) => `      - ${r.body}`);
+      // 하나일 때 묶음 이름과 같게 둔 컨테이너 이름은, 여럿이 되면 도커가 정하게 한다
+      if (opt.create && ed.linked) for (const n of list) if (all[n].keys.container_name && Y.unq(all[n].keys.container_name.value) === ed.linked) ed.text = Y.setOne(ed.text, n, "container_name", null);
+    }
+    if (first) ed.linked = data.name;
+    if (need) ed.fresh[svc] = { [need]: randomText() };
+    ed.text = Y.addService(ed.text, svc, [`    image: ${image}`, ...(first ? [`    container_name: ${data.name}`] : []), ...part("ports", ports), ...part("environment", need ? [`      ${need}: "***"`] : []), ...part("volumes", mounts), ...part("networks", nets), "    restart: unless-stopped"], vols);
+    ed.svc = svc;
+  }
   function draw(focus = "") {
-    form.inert = !!ed.err; form.classList.toggle("off", !!ed.err);
+    drawServices();
+    form.inert = !!ed.err; form.classList.toggle("off", !!ed.err && !!ed.text.trim());
     if (ed.err) { if (!form.childNodes.length || !ed.text.trim()) form.replaceChildren(el("p", { class: "muted" }, t(ed.text.trim() ? "ed.no_form" : "ed.paste_form"))); return; }
     const m = ed.model, mb = m.memory ? Y.mem(m.memory) : 0, size = (n) => n ? fmt.bytes(n * 2 ** 20) : t("containers.unlimited"), image = () => put((x) => Y.setOne(x, ed.svc, "image", `${m.image}${m.tag ? `:${m.tag}` : ""}`));
     const out = el("output", {}, mb === null ? m.memory : size(mb)), range = el("input", { type: "range", min: 0, max: STEPS.length, step: 1, "aria-label": t("containers.d.memory") }), near = STEPS.findIndex((x) => x >= mb);
@@ -339,8 +438,7 @@ window.DAC.editor = (data, opt) => {
     range.setAttribute("aria-valuetext", out.textContent);
     range.addEventListener("input", () => { const n = STEPS[range.value - 1] || 0; out.textContent = size(n); range.setAttribute("aria-valuetext", size(n)); put((x) => Y.setOne(x, ed.svc, "mem_limit", n ? n >= 1024 && n % 1024 === 0 ? `${n / 1024}g` : `${n}m` : null)); });
     const cpus = [...new Set(["", "0.5", "1", "2", "4", m.cpus])].map((c) => [c, c || t("containers.unlimited")]), rs = [...new Set(["no", "unless-stopped", "always", "on-failure", m.restart || "no"])].map((r) => [r, ["no", "unless-stopped", "always", "on-failure"].includes(r) ? t(`containers.restart.${r}`) : r]);
-    form.replaceChildren(...[ed.list.length > 1 ? field("ed.service", "ed.help.service", select(ed.list.map((n) => [n, n]), ed.svc, t("ed.service"), (v) => { ed.svc = v; parse(); paint(); draw(); foot(); })) : null,
-      m.image || !m.other.includes("build") ? field("containers.d.image", "ed.help.image", el("div", { class: "row image" }, input(m.image, t("containers.d.image"), (v, box) => { const c = v.match(/^(.+):([\w.-]+)$/); m.image = c ? c[1] : v; if (c) { m.tag = c[2]; box.closest(".row").lastChild.value = c[2]; } image(); }), ":", input(m.tag, t("ed.tag"), (v) => { m.tag = v; image(); }, { placeholder: "latest" }))) : null,
+    form.replaceChildren(...[m.image || !m.other.includes("build") ? field("containers.d.image", "ed.help.image", el("div", { class: "row image" }, input(m.image, t("containers.d.image"), (v, box) => { const c = v.match(/^(.+):([\w.-]+)$/); m.image = c ? c[1] : v; if (c) { m.tag = c[2]; box.closest(".row").lastChild.value = c[2]; } image(); }), ":", input(m.tag, t("ed.tag"), (v) => { m.tag = v; image(); }, { placeholder: "latest" }))) : null,
       drawPorts(m),
       field("containers.d.memory", "ed.help.memory", el("div", { class: "row" }, range, out)),
       el("div", { class: "row two" }, field("containers.d.cpus", null, select(cpus, m.cpus, t("containers.d.cpus"), (v) => put((x) => Y.setOne(x, ed.svc, "cpus", v || null)))),
@@ -350,7 +448,7 @@ window.DAC.editor = (data, opt) => {
   }
 
   // ------------------------------------------------------------ YAML → 설정
-  ta.addEventListener("input", () => { ed.text = ta.value; parse(); paint(); draw(); foot(); });
+  ta.addEventListener("input", () => { if (!ed.text.trim()) openAdd(false); ed.text = ta.value; parse(); paint(); draw(); foot(); });   // 글을 붙여 넣으면 추가 칸을 접는다
   ta.addEventListener("keydown", (e) => {   // 줄을 바꾸면 들여쓰기를 이어 준다
     if (e.key !== "Enter" || e.isComposing) return;
     const l = ta.value.slice(0, ta.selectionStart).split("\n").pop();
@@ -394,15 +492,20 @@ window.DAC.editor = (data, opt) => {
     } finally { ed.working = false; node.classList.remove("working"); foot(); }
   }
   if (opt.create) {
+    const d = opt.create.draft;
+    if (d) { data.name = d.name; Object.assign(ed, { text: d.lan && data.lan_ip ? d.text.replaceAll(d.lan, data.lan_ip) : d.text, fresh: d.fresh, linked: d.linked, svc: d.svc }); }
     name.value = data.name;
     ta.placeholder = "services:\n  web:\n    image: …";
     name.addEventListener("input", () => {   // 하나짜리는 컨테이너 이름도 함께 바꾼다
-      const was = data.name;
       data.name = name.value.trim();
-      if (data.name && !ed.err && ed.list.length === 1 && new RegExp(`^ +container_name: ${was}$`, "m").test(ed.text)) ed.text = Y.setOne(ed.text, ed.svc, "container_name", data.name);
+      if (ed.linked && /^[a-z0-9][a-z0-9_-]*$/.test(data.name)) {
+        const c = !ed.err && ed.list.length === 1 && Y.scan(ed.text).svcs[ed.svc].keys.container_name;
+        if (c && Y.unq(c.value) === ed.linked) ed.text = Y.setOne(ed.text, ed.svc, "container_name", data.name);
+        ed.linked = data.name;
+      }
       parse(); paint(); foot();
     });
   }
   drawVersions(); parse(); paint(); draw(); foot();
-  return { node, dirty, get working() { return ed.working; }, pick(svc) { if (svc && svc !== ed.svc && !ed.err && ed.list.includes(svc)) { ed.svc = svc; parse(); paint(); draw(); foot(); } } };
+  return { node, dirty, focus: () => (adder.hidden ? name : img).focus(), draft: () => ({ name: data.name, text: ed.text, fresh: ed.fresh, linked: ed.linked, svc: ed.svc, lan: data.lan_ip }), get working() { return ed.working; }, pick(svc) { if (svc && svc !== ed.svc && !ed.err && ed.list.includes(svc)) { ed.svc = svc; parse(); paint(); draw(); foot(); } } };
 };

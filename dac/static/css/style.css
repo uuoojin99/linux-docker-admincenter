@@ -306,7 +306,8 @@ h2[tabindex]:focus { outline: none; }
 /* 편집기: 왼쪽 설정, 오른쪽 YAML */
 .ed-box { flex: 1 0 auto; display: flex; flex-direction: column; } .ed-wrap { flex: 1; display: flex; flex-direction: column; }
 .ed { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr); gap: 18px; flex: 1; align-items: start; } .working .ed { opacity: .5; pointer-events: none; }
-.ed-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; } .ed-form.off { opacity: .4; }
+.ed-form, .ed-fields { display: flex; flex-direction: column; gap: 14px; min-width: 0; } .ed-fields.off { opacity: .4; }
+.f.ed-add { flex: none; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); } .svc b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .f { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; flex: 1; } .f legend { font-weight: 600; padding: 0; margin-bottom: 4px; } .f > .btn { align-self: flex-start; } .f p { margin: 0; }
 .row { display: flex; gap: 6px; align-items: center; } .row :is(input, select) { min-width: 0; flex: 1; } .row.two { align-items: flex-start; } .row.image input:first-child { flex: 2; } .row.port input { flex: 0 1 70px; } .row output { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; } .row .btn { margin: 0; white-space: nowrap; }
 .ed-form :is(input:not([type=range]), select), .ed-head select { padding: .3rem .45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; } .ed-form fieldset > select { width: 100%; }
@@ -346,4 +347,5 @@ body { --term: 0px; } body.term { --term: min(260px, 38vh); } body.term-fold { -
 #term .btn { background: #262a32; border-color: #3a3f49; color: #dfe3ea; margin: 0; } #term :focus-visible { outline-color: #7aa2ff; outline-offset: -2px; }
 .cmd-l { color: #7aa2ff; font-weight: 700; } .dim-l { color: #9aa1ab; } .ok-l, .term-h .ok { color: #5cc98b; } .bad-l, .term-h .bad { color: #ff8a7a; }
 main { padding-bottom: calc(40px + var(--term)); } #panel { height: calc(100vh - 56px - var(--term)); } .open #panel { bottom: var(--term); } #toasts { bottom: calc(1rem + var(--term)); }
+@media (min-width: 1101px) { body:has(.layout.wide) #toasts { max-width: calc(100vw - min(900px, 68vw) - 2rem); } }   /* 편집기의 안내와 버튼을 가리지 않게 */
 @media (max-width: 760px) { #toasts { bottom: auto; } }
