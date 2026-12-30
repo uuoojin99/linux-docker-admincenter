@@ -76,7 +76,7 @@ find "$NEW" -name __pycache__ -type d -prune -exec rm -rf {} +
 chown -R root:root "$NEW"
 find "$NEW" -type d -exec chmod 0755 {} +
 find "$NEW" -type f -exec chmod 0644 {} +
-/usr/bin/python3 -m compileall -q "$NEW" >/dev/null
+/usr/bin/python3 -m compileall -q "$NEW/app.py" "$NEW/dac" "$NEW/broker" >/dev/null   # 템플릿 안의 .py 는 사용자의 서비스에 들어가는 파일이라 건드리지 않는다
 rm -rf "$APP.old"
 [ ! -d "$APP" ] || mv "$APP" "$APP.old"
 mv "$NEW" "$APP"

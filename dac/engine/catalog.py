@@ -27,10 +27,10 @@ def path(tid):
 
 
 def files(tid):
-    """[(상대 경로, 내용)]. template.json 은 뺀다."""
+    """[(상대 경로, 내용)]. template.json 과 파이썬이 만든 __pycache__ 는 뺀다."""
     src, out = path(tid), []
     for root, dirs, names in os.walk(src):
-        dirs.sort()
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
         for n in sorted(names):
             rel = os.path.relpath(os.path.join(root, n), src)
             if rel != "template.json":

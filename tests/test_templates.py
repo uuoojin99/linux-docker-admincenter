@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import _path  # noqa: F401
 from dac.core import i18n
@@ -155,6 +156,21 @@ class Catalog(unittest.TestCase):
             for f in files:
                 with open(os.path.join(root, f), encoding="utf-8") as fh:
                     self.assertIsNone(re.search(r"PASSWORD\s*[:=]\s*[\"']?\w{4,}", fh.read()), f)
+
+
+class InstalledCatalog(unittest.TestCase):
+    def test_compiled_files_are_ignored(self):
+        """설치 스크립트가 템플릿의 app.py 옆에 만든 .pyc 때문에 '내 서비스' 가 열리지 않은 적이 있다."""
+        with tempfile.TemporaryDirectory() as d:
+            root = os.path.join(d, "t")
+            shutil.copytree(catalog.ROOT, root, ignore=shutil.ignore_patterns("__pycache__"))
+            with mock.patch.object(catalog, "ROOT", root):
+                before = {t: catalog.release(t) for t in catalog.ids()}
+                for t in ("app", "app-scale"):
+                    os.makedirs(os.path.join(root, t, "app", "__pycache__"))
+                    with open(os.path.join(root, t, "app", "__pycache__", "app.cpython-310.pyc"), "wb") as f:
+                        f.write(b"\x6f\x0d\xff\xfe")
+                self.assertEqual({t: catalog.release(t) for t in catalog.ids()}, before)
 
 
 if __name__ == "__main__":
