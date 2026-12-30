@@ -208,7 +208,7 @@ user -> [ web : nginx ] -> [ app ] -> [ db ]
 
 ### 보안 점검
 
-설정 점검은 직접 만들고, 이미지 취약점은 외부 검사 도구를 씁니다. 후보는 Trivy와 Grype입니다. Trivy는 2026년 3월에 [악성 버전 0.69.4가 공식 경로로 배포](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)된 적이 있습니다. 어느 쪽이든 `latest`를 쓰지 않고 버전과 체크섬을 고정하며, 도커 소켓을 넘기지 않고 이미지 파일만 검사하게 합니다. 8단계에서 두 도구를 비교해 하나를 고릅니다.
+설정 점검은 직접 만들고, 이미지 취약점은 외부 검사 도구를 씁니다. 후보는 Trivy와 Grype입니다. Trivy는 2026년 3월에 [악성 버전 0.69.4가 공식 경로로 배포](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)된 적이 있습니다. 어느 쪽이든 `latest`를 쓰지 않고 버전과 체크섬을 고정하며, 도커 소켓을 넘기지 않고 이미지 파일만 검사하게 합니다. 8단계에서 비교해 Grype로 정했습니다(2026-12-30).
 
 ## 개발 단계
 
