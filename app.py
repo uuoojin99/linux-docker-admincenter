@@ -8,7 +8,7 @@ import sys
 if os.geteuid() == 0:
     sys.exit("보안 정책: root 로 실행할 수 없습니다. 일반 사용자로 실행하세요.")
 
-from dac.core import auth, config  # noqa: E402
+from dac.core import auth, config, notify  # noqa: E402
 from dac.web import create_app  # noqa: E402
 
 THREADS = 32   # 실시간 화면 하나가 스레드 하나를 차지한다 (docs/PLAN.md 구조)
@@ -20,6 +20,7 @@ def main() -> None:
     if not auth.has_admin():
         print(f"[안내] 관리자 계정이 없습니다. 먼저 실행하세요: {config.admin_hint()}", file=sys.stderr)
     print(f"[DAC] http://127.0.0.1:{port}", file=sys.stderr, flush=True)
+    notify.Watcher().start()
     waitress.serve(create_app(), host="127.0.0.1", port=port, threads=THREADS, ident=None,
                    clear_untrusted_proxy_headers=True)
 

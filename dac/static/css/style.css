@@ -404,3 +404,5 @@ main { padding-bottom: calc(40px + var(--term)); } #panel { height: calc(100vh -
 .form-dialog textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); }
 /* 19-2 가져오기 */
 .imp ul { margin: 6px 0 0; padding-left: 18px; } .imp li { overflow-wrap: anywhere; margin: 3px 0; } .imp h3 { margin-top: 16px; } .imp pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 19-3 */
+.nt { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 3fr); gap: 12px; } .nt select, .nt input { width: 100%; } @media (max-width: 600px) { .nt { grid-template-columns: 1fr; } }

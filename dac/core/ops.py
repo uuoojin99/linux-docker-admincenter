@@ -17,6 +17,7 @@ STATUS = {"node_unreachable": 503, "node_busy": 503, "node_auth": 502, "node_hos
           "network_system": 409, "stack_not_found": 404, "version_not_found": 404, "secret_not_found": 404, "alert_not_found": 404, "metrics_unavailable": 503, "network_in_use": 409, "volume_in_use": 409, "subnet_conflict": 409,
           "name_in_use": 409, "image_in_use": 409, "image_tag_exists": 409, "registry_error": 502, "too_many_streams": 503,
           "file_not_found": 404, "transfer_not_found": 404, "transfer_busy": 503, "file_unsafe": 403, "file_bad_path": 400, "file_too_big": 413, "files_too_big": 413, "files_too_many": 413, "files_disk_low": 507, "volume_db_running": 409, "data_left": 409,
+          "notify_url": 400, "notify_dns": 502, "notify_internal": 400, "notify_connect": 502, "notify_refused": 502,
           "broker_unavailable": 503, "docker_unavailable": 503, "busy": 503, "invalid_param": 400, "bad_request": 400,
           "request_too_large": 413, "policy_denied": 403, "unknown_action": 403, "forbidden_peer": 403}
 

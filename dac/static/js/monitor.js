@@ -76,7 +76,23 @@
   sw.addEventListener("change", async () => { sw.disabled = true; try { await send("/api/updates", "POST", { enabled: sw.checked }); } catch (err) { showError(err); } finally { sw.disabled = false; await loadAuto(); sw.focus(); } });
   loadAuto();
 
-  box.replaceChildren(alerts, el("div", { class: "toolbar spaced" }, el("label", { for: "m-target" }, t("monitor.target")), pick, seg), note, charts, table, events, auto);
+  // 밖으로 보내는 알림: 이 서버와 연결한 모든 서버의 것을 한곳으로. 저장한 주소는 다시 보여 주지 않는다
+  const out = el("section", { class: "card" }), said = el("p", { class: "small", role: "status" });
+  function drawNotify(d) {
+    const kind = el("select", { id: "nt-kind" }, ["slack", "discord", "json"].map((k) => el("option", { value: k }, t(`notify.kind.${k}`)))), url = el("input", { id: "nt-url", type: "password", autocomplete: "off", spellcheck: "false", placeholder: d.on ? d.url : "https://" });
+    kind.value = d.kind || "slack";
+    const run = (path, done) => async () => {
+      said.className = "small"; said.textContent = t("common.loading");
+      try { const r = (await send(`/api/notify${path}`, "POST", { kind: kind.value, url: url.value.trim() })).data; if (path !== "/test") drawNotify(r); said.textContent = done; } catch (err) { said.className = "small error"; said.textContent = err.message + (err.detail && err.code === "notify_refused" ? ` (HTTP ${err.detail})` : ""); }
+    };
+    out.replaceChildren(el("h2", {}, t("notify.title"), " ", chip(t(d.on ? "notify.on" : "notify.off"), d.on ? "good" : "muted-chip")), el("p", { class: "muted small" }, t("notify.help")),
+      el("div", { class: "nt" }, el("div", { class: "f" }, el("label", { for: kind.id }, t("notify.kind")), kind), el("div", { class: "f" }, el("label", { for: url.id }, t("notify.url")), url)),
+      el("div", { class: "toolbar" }, button(t("common.save"), run("", t("notify.saved")), "primary"), button(t("notify.test"), run("/test", t("notify.tested")), ""), d.on ? button(t("notify.remove"), run("/remove", t("notify.removed")), "") : null),
+      d.failed ? el("p", { class: "error small" }, `✕ ${t("notify.failed", { time: fmtTime(d.failed.at) })} ${t(`broker.${d.failed.code}`)}`) : d.sent ? el("p", { class: "muted small" }, t("notify.last", { time: fmtTime(d.sent) })) : "", said);
+  }
+  getJSON("/api/notify").then((r) => drawNotify(r.data), () => {});
+
+  box.replaceChildren(alerts, el("div", { class: "toolbar spaced" }, el("label", { for: "m-target" }, t("monitor.target")), pick, seg), note, charts, table, events, out, auto);
   document.getElementById("refresh").addEventListener("click", load);
   let wait = null;
   window.addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(draw, 200); });
