@@ -200,11 +200,11 @@ window.DAC.Yaml = (() => {
   return { scan, read, rows, setRows, setOne, addVolume, addService, dropService, volumes, parts, exposure, denied, changed, mem, scopeOf, q, unq };
 })();
 
-// data: /api/stacks/<이름>/source 의 응답. opt: {svc, reveal(service, key), version(id), reload(), apply(body, 다시 만들 서비스들, 진행을 보여 줄 자리)}
+// data: /api/stacks/<이름>/source 의 응답. opt: {svc, reveal(service, key), version(id), history(), reload(), apply(body, 다시 만들 서비스들, 진행을 보여 줄 자리)}
 // 새로 만들 때는 opt.create 에 {names: 쓸 수 없는 이름, kept: 데이터가 남은 이름, draft: 쓰던 것}
 // 서비스 추가: opt.images() 는 추천할 이름들, opt.hints(이미지, 진행을 보여 줄 자리) 는 {ports, volumes} 또는 null
 window.DAC.editor = (data, opt) => {
-  const { t, el, button, fmt, fmtTime, showError, Yaml: Y } = window.DAC;
+  const { t, el, button, fmt, fmtTime, showError, historyBox, Yaml: Y } = window.DAC;
   const MASK = "***", LIVE = ["mem_limit", "cpus", "restart"], STEPS = [32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 8192];
   const isSecret = (k, v) => !(/_FILE$/i.test(k) && v.startsWith("/")) && (/PASS|SECRET|TOKEN|KEY|CREDENTIAL|PRIVATE/i.test(k) || /:\/\/[^/\s:@]*:[^@\s]+@/.test(v));
   const ed = { text: data.text, svc: opt.svc, fresh: {}, seen: {}, version: null, backup: true, err: null, model: null, working: false };
@@ -215,13 +215,13 @@ window.DAC.editor = (data, opt) => {
   const code = el("div", { class: "code" }, pre, ta), errs = el("p", { class: "error small", role: "alert" }), sum = el("div", { class: "ed-sum", "aria-live": "polite" }), job = el("div", {});
   const undo = button(t("ed.undo"), () => reset(), ""), go = button(t(opt.create ? "ed.make" : "ed.apply"), apply, "primary");
   const name = el("input", { type: "text", id: "ed-name", maxlength: 40, autocomplete: "off", spellcheck: "false" }), top = opt.create ? el("div", { class: "f ed-name" }, el("label", { for: "ed-name" }, t("ed.name")), name) : null;
-  const olds = el("select", { "aria-label": t("ed.versions") });
+  const picked = el("span", { class: "small", role: "status" }), hist = opt.create ? null : historyBox({ load: opt.history, pick });
   const names = el("datalist", { id: "new-images" }), img = el("input", { type: "text", id: "new-image", list: "new-images", placeholder: "nginx:1.30", autocomplete: "off", spellcheck: "false" }), plus = button(t("ed.add_go"), add, "primary");
   // 누르면 이미지 칸을 채울 뿐이다. 버전을 적어 둔다 (latest 는 언제 바뀔지 모른다)
   const OFTEN = ["nginx:1.29", "httpd:2.4", "postgres:17", "mysql:8.4", "mariadb:11.8", "redis:8", "mongo:8", "adminer:5"];
   const often = el("div", { class: "often", role: "group", "aria-label": t("ed.often") }, OFTEN.map((x) => button(x, () => { img.value = x; autoName(); img.focus(); })));
   const adder = el("div", { class: "f ed-add", hidden: "" }, el("label", { for: "new-image" }, t("ed.add_image")), often, el("div", { class: "row" }, img, plus), names, el("p", { class: "muted small" }, t("ed.add_help")));
-  const node = el("div", { class: "ed-wrap" }, el("div", { class: "ed" }, el("div", { class: "ed-form" }, svcs, adder, top, form), el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), olds), code, errs)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
+  const node = el("div", { class: "ed-wrap" }, el("div", { class: "ed" }, el("div", { class: "ed-form" }, svcs, adder, top, form), el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), picked), code, errs, hist?.node)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
   const fresh = () => (ed.fresh[ed.svc] ||= {}), seen = () => (ed.seen[ed.svc] ||= {}), dirty = () => ed.text !== data.text || !!ed.version || Object.values(ed.fresh).some((o) => Object.keys(o).length);
 
   function parse() {
@@ -472,20 +472,19 @@ window.DAC.editor = (data, opt) => {
     ta.dispatchEvent(new Event("input"));
   });
   function load(text) { ed.text = text; ed.fresh = {}; ed.seen = {}; ed.backup = true; job.replaceChildren(); parse(); paint(); draw(); foot(); }
-  function reset() { ed.version = null; olds.value = ""; load(data.text); }
-  function drawVersions() {
-    olds.hidden = !data.versions.length;
-    olds.replaceChildren(el("option", { value: "" }, t("ed.now")), ...data.versions.map((v) => el("option", { value: v.id }, t("ed.version", { time: fmtTime(v.created) }))));
-  }
-  olds.addEventListener("change", async () => {
-    if (!olds.value) { reset(); return; }
+  function reset() { ed.version = null; picked.textContent = ""; load(data.text); }
+  // 변경 이력의 '되돌리기': 이전 설정을 불러오기만 한다. 바뀔 내용을 보고 '적용'을 눌러야 바뀐다
+  async function pick(id) {
+    if (ed.working) return;
     try {
-      const v = await opt.version(olds.value);
+      const v = await opt.version(id);
       ed.version = v.id;
       load(v.text);
+      picked.textContent = t("ed.picked", { time: fmtTime(data.versions.find((x) => x.id === id)?.created) });
+      code.scrollIntoView({ block: "nearest" }); go.focus({ preventScroll: true });
       if (v.secrets_changed.length) job.replaceChildren(el("p", { class: "small" }, t("ed.version_secrets", { names: v.secrets_changed.join(", ") })));
     } catch (err) { showError(err); }
-  });
+  }
 
   async function apply() {
     const ch = opt.create ? {} : changes(), body = { name: data.name, text: ed.text, exposure: data.auto, create: !!opt.create, secrets: {}, version: ed.version, backup: ed.useBackup() };
@@ -499,11 +498,12 @@ window.DAC.editor = (data, opt) => {
         const why = (j?.detail || "").split(", ").map((x) => x.split(": "));
         if (j?.code === "policy_denied") job.querySelector("pre")?.replaceWith(el("ul", {}, why.map(([s, c]) => el("li", {}, s === "-" ? "" : `${s}: `, t(`policy.${c}`)))));
         job.scrollIntoView({ block: "nearest" });
+        hist?.load();
         return;
       }
       if (opt.create) return;
       Object.assign(data, await opt.reload());
-      reset(); drawVersions();
+      reset(); hist.load();
     } finally { ed.working = false; node.classList.remove("working"); foot(); }
   }
   if (opt.create) {
@@ -521,6 +521,6 @@ window.DAC.editor = (data, opt) => {
       parse(); paint(); foot();
     });
   }
-  drawVersions(); parse(); paint(); draw(); foot();
+  hist?.load(); parse(); paint(); draw(); foot();
   return { node, dirty, focus: () => (adder.hidden ? name : img).focus(), draft: () => ({ name: data.name, text: ed.text, fresh: ed.fresh, linked: ed.linked, svc: ed.svc, lan: data.lan_ip }), get working() { return ed.working; }, pick(svc) { if (svc && svc !== ed.svc && !ed.err && ed.list.includes(svc)) { ed.svc = svc; parse(); paint(); draw(); foot(); } } };
 };

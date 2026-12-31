@@ -17,8 +17,9 @@
   const when = (ts, d, full = false) => new Date(ts * 1000).toLocaleString(document.documentElement.lang === "ko" ? "ko-KR" : "en-US",
     full ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false } : d.to - d.from <= 86400 ? { hour: "2-digit", minute: "2-digit", hour12: false } : { month: "numeric", day: "numeric" });
 
-  // d: /api/monitor/points 의 응답. width: 그래프가 들어갈 폭
-  function chart(d, title, col, unit, width) {
+  const MARK = { start: "↻", edit: "✎", update: "⇧" };
+  // d: /api/monitor/points 의 응답. width: 그래프가 들어갈 폭. limit: 메모리 제한 (지금 값)
+  function chart(d, title, col, unit, width, limit = null) {
     const show = unit === "pct" ? pct : unit === "rate" ? rate : fmt.bytes;
     const pts = d.points.map((r) => [r[0], r[col]]).filter((p) => p[1] != null);
     const card = el("section", { class: "card chart" }, el("div", { class: "chart-head" }, el("h3", {}, title), el("span", { class: "chart-now" }, pts.length ? show(pts[pts.length - 1][1]) : "")));
@@ -26,9 +27,10 @@
     const area = el("div", { class: "chart-area" });
     card.append(area);
     const W = Math.max(240, width), H = 150, L = 62, B = 20, T = 8;
-    const max = top(Math.max(...pts.map((p) => p[1])), unit);
+    const most = Math.max(...pts.map((p) => p[1])), near = limit && limit <= most * 3, max = top(near ? Math.max(most, limit * 1.05) : most, unit);   // 제한이 한참 위면 선 대신 글로 적는다. 눈금을 맞추면 값이 바닥에 붙는다
+    if (limit && !near) card.querySelector("h3").append(el("small", { class: "muted" }, ` ${t("box.limit", { size: show(limit) })}`));
     const x = (ts) => L + (W - L - 6) * (ts - d.from) / (d.to - d.from), y = (v) => T + (H - T - B) * (1 - v / max);
-    const s = svg("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", tabindex: "0", "aria-label": t("monitor.chart_label", { title, min: show(Math.min(...pts.map((p) => p[1]))), max: show(Math.max(...pts.map((p) => p[1]))), now: show(pts[pts.length - 1][1]) }) });
+    const s = svg("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", tabindex: "0", "aria-label": (limit ? `${t("box.limit", { size: show(limit) })}. ` : "") + t("monitor.chart_label", { title, min: show(Math.min(...pts.map((p) => p[1]))), max: show(Math.max(...pts.map((p) => p[1]))), now: show(pts[pts.length - 1][1]) }) });
     for (const f of [0, 0.5, 1]) {
       s.append(svg("line", { class: "grid", x1: L, x2: W - 6, y1: y(max * f), y2: y(max * f) }), svg("text", { x: L - 6, y: y(max * f) + 4, "text-anchor": "end" }, show(max * f)));
     }
@@ -36,6 +38,9 @@
       const ts = d.from + (d.to - d.from) * i / 3;
       s.append(svg("text", { x: x(ts), y: H - 4, "text-anchor": i === 0 ? "start" : i === 3 ? "end" : "middle" }, when(ts, d)));
     }
+    const marks = (d.marks || []).filter((m) => m.ts >= d.from && m.ts <= d.to);   // 예전 버전의 노드에는 없다
+    for (const m of marks) s.append(svg("line", { class: "mark", x1: x(m.ts), x2: x(m.ts), y1: T + 10, y2: H - B }), svg("text", { class: "mark-t", x: x(m.ts), y: T + 6, "text-anchor": "middle" }, MARK[m.kind] || "↻"));
+    if (near) s.append(svg("line", { class: "limit", x1: L, x2: W - 6, y1: y(limit), y2: y(limit) }), svg("text", { class: "limit-t", x: L + 4, y: y(limit) + 13 }, t("box.limit", { size: show(limit) })));
     let path = "", prev = null;
     pts.forEach(([ts, v], i) => {
       const joined = prev && ts - prev <= d.step * 2.5, next = pts[i + 1] && pts[i + 1][0] - ts <= d.step * 2.5;
@@ -53,7 +58,8 @@
       for (const n of [cross, dot]) n.classList.remove("hidden");
       cross.setAttribute("x1", x(ts)); cross.setAttribute("x2", x(ts));
       dot.setAttribute("cx", x(ts)); dot.setAttribute("cy", y(v));
-      tip.replaceChildren(el("b", {}, show(v)), ` ${when(ts, d, true)}`);
+      const m = marks.filter((k) => Math.abs(x(k.ts) - x(ts)) < 6).pop();
+      tip.replaceChildren(el("b", {}, show(v)), ` ${when(ts, d, true)}`, m ? ` · ${MARK[m.kind]} ${t(`mark.${m.kind}`)} ${when(m.ts, d, true)}` : "");
     };
     const clear = () => { cross.classList.add("hidden"); dot.classList.add("hidden"); tip.replaceChildren(); };
     s.addEventListener("pointermove", (e) => {
@@ -66,6 +72,8 @@
     s.addEventListener("blur", clear);
     s.addEventListener("keydown", (e) => { const m = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (m) { e.preventDefault(); point(at + m); } });
     area.append(s, tip);
+    const kinds = Object.keys(MARK).filter((k) => marks.some((m) => m.kind === k));
+    if (kinds.length) card.append(el("p", { class: "muted small mark-l" }, kinds.map((k) => el("span", {}, `${MARK[k]} ${t(`mark.${k}`)} `))));
     return card;
   }
   Object.assign(window.DAC, { chart, svg, pct, rate });

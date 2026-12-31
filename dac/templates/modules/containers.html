@@ -5,5 +5,5 @@
 <div id="bar" class="bar"></div>
 <div id="servers"><p class="muted">{{ t('common.loading') }}</p></div>
 {% endblock %}
-{% block aside %}<aside id="panel" hidden aria-label="{{ t('box.panel') }}"></aside>{% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/chart.js') }}"></script><script src="{{ url_for('static', filename='js/editor.js') }}"></script><script src="{{ url_for('static', filename='js/backups.js') }}"></script><script src="{{ url_for('static', filename='js/containers.js') }}"></script>{% endblock %}
+{% block aside %}<aside id="access" hidden aria-label="{{ t('access.title') }}"></aside><aside id="panel" hidden aria-label="{{ t('box.panel') }}"></aside>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/chart.js') }}"></script><script src="{{ url_for('static', filename='js/history.js') }}"></script><script src="{{ url_for('static', filename='js/access.js') }}"></script><script src="{{ url_for('static', filename='js/editor.js') }}"></script><script src="{{ url_for('static', filename='js/backups.js') }}"></script><script src="{{ url_for('static', filename='js/containers.js') }}"></script>{% endblock %}

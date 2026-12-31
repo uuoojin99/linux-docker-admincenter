@@ -18,7 +18,7 @@
     if (!series || charts.contains(document.activeElement) || charts.matches(":hover")) return;   // 보고 있는 값을 지우지 않는다
     const list = [["cpu", 1, "pct"], ["mem", 2, "bytes"], ...(target === "" ? [["disk", 5, "pct"]] : [["rx", 3, "rate"], ["tx", 4, "rate"]])];
     const wide = charts.clientWidth || 600, w = wide / Math.max(1, Math.min(list.length, Math.floor((wide + 12) / 364))) - 60;
-    charts.replaceChildren(...list.map(([k, c, u]) => chart(series, t(`monitor.${k}`), c, u, w)));
+    charts.replaceChildren(...list.map(([k, c, u]) => chart(series, t(`monitor.${k}`), c, u, w, k === "mem" ? series.limit : null)));
   }
 
   async function loadPoints() {
@@ -64,7 +64,19 @@
   }
   const load = () => Promise.all([loadNow(), loadPoints()]).catch(showError);
 
-  box.replaceChildren(alerts, el("div", { class: "toolbar spaced" }, el("label", { for: "m-target" }, t("monitor.target")), pick, seg), note, charts, table, events);
+  // 새 버전 확인: 하루 한 번 이미지 저장소에 묻는다. 예전 버전의 노드에는 없다
+  const auto = el("section", { class: "card", hidden: "" }), sw = el("input", { type: "checkbox", id: "auto-update" }), told = el("p", { class: "muted small", role: "status" });
+  auto.append(el("h2", {}, t("up.auto")), el("label", { class: "chk", for: "auto-update" }, sw, t("up.auto_on")), el("p", { class: "muted small" }, t("up.auto_help")), told);
+  async function loadAuto() {
+    let d;
+    try { d = (await getJSON("/api/updates")).data; } catch { return; }
+    auto.hidden = false; sw.checked = d.enabled;
+    told.textContent = !d.enabled ? "" : [d.checked ? t("up.checked", { time: fmtTime(d.checked) }) : t("up.not_yet"), d.failed ? t("up.failed", { n: d.failed }) : ""].filter(Boolean).join(" ");
+  }
+  sw.addEventListener("change", async () => { sw.disabled = true; try { await send("/api/updates", "POST", { enabled: sw.checked }); } catch (err) { showError(err); } finally { sw.disabled = false; await loadAuto(); sw.focus(); } });
+  loadAuto();
+
+  box.replaceChildren(alerts, el("div", { class: "toolbar spaced" }, el("label", { for: "m-target" }, t("monitor.target")), pick, seg), note, charts, table, events, auto);
   document.getElementById("refresh").addEventListener("click", load);
   let wait = null;
   window.addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(draw, 200); });

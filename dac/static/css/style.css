@@ -382,3 +382,16 @@ body { --term: 0px; } body.term { --term: min(260px, 38vh); } body.term-fold { -
 main { padding-bottom: calc(40px + var(--term)); } #panel { height: calc(100vh - 56px - var(--term)); } .open #panel { bottom: var(--term); } #toasts { bottom: calc(1rem + var(--term)); }
 @media (min-width: 1101px) { body:has(.layout.wide) #toasts { max-width: calc(100vw - min(900px, 68vw) - 2rem); } }   /* 편집기의 안내와 버튼을 가리지 않게 */
 @media (max-width: 760px) { #toasts { bottom: auto; } }
+
+/* 18단계: 누가 접속할 수 있나요, 새 버전, 변경 이력, 그래프의 표시 */
+#access { flex: none; width: 290px; position: sticky; top: 56px; max-height: calc(100vh - 56px - var(--term)); overflow: auto; padding: 18px 20px 18px 0; scrollbar-width: thin; }
+#access[hidden], .open #access { display: none; }
+.acc { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); } main > .acc { margin-bottom: 14px; }
+.acc > summary { cursor: pointer; } .acc > summary h2 { display: inline; font-size: 1rem; margin: 0; } .acc h3 { font-size: .9rem; margin: 12px 0 4px; }
+.acc ul { list-style: none; margin: 0; padding: 0; } .acc li { padding: 2px 0; overflow-wrap: anywhere; } .acc p { margin: 6px 0 0; } .acc .acc-p { font-variant-numeric: tabular-nums; } .acc .cnt { font-weight: 400; color: var(--muted); }
+.acc-g + .acc-g { border-top: 1px solid var(--line); margin-top: 8px; } .acc-g .link-btn { text-align: left; }
+.badge.new { background: var(--accent-bg); color: var(--accent); } .prob.new { border-color: var(--accent); }
+.hist { margin-top: 14px; } .hist > summary { cursor: pointer; font-weight: 600; } .hist-r { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; background: var(--card); } .hist-r > summary { cursor: pointer; } .hist-r p { margin: 6px 0; }
+.diff { margin: 8px 0; padding: 8px 10px; background: var(--soft); border-radius: 6px; font-size: 12.5px; overflow: auto; max-height: 260px; } .diff .add { color: var(--good); } .diff .del { color: var(--danger); }
+.chart-area .mark { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; } .chart-area .mark-t { fill: var(--fg); font-size: 12px; } .mark-l { margin: 0; display: flex; gap: 12px; flex-wrap: wrap; }
+.chart-area .limit { stroke: var(--critical); stroke-width: 1.5; stroke-dasharray: 6 4; } .chart-area .limit-t { fill: var(--danger); }

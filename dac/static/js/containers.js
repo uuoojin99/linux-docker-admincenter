@@ -2,7 +2,7 @@
 // 첫 화면: 서버마다 컨테이너 상자를 늘어놓고, 누르면 오른쪽에서 상세를 연다. 4초마다 새로 읽는다.
 // 서버마다 따로 읽으므로 한 서버가 느리거나 끊겨도 나머지는 그대로다.
 (() => {
-  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox, on, store, titleCount } = window.DAC;
+  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox, historyBox, access, on, store, titleCount } = window.DAC;
   const $ = (id) => document.getElementById(id);
   const bar = $("bar"), area = $("servers"), panel = $("panel"), layout = panel.parentElement, band = $("fix");
   const EVERY = 4000, HIDDEN_EVERY = 30000, NO_LINK = ["bridge", "host", "none"], UP = ["running", "paused", "restarting"];
@@ -77,6 +77,7 @@
     w.end(true);
     if (op !== "remove") tail(s, c);
   }
+  const who = access($("access"), area, (s, name) => open(s, "box", name));
   const keyOf = (s, name) => `${s.id}/${name}`;
   const find = (key) => { for (const s of servers) for (const c of s.data?.containers || []) if (keyOf(s, c.name) === key) return [s, c]; return null; };
   const stackOf = (s, name) => (s.data?.stacks || []).find((x) => x.name === name);
@@ -138,7 +139,7 @@
     const [top, badge, use, foot] = b.children, [ports, acts] = foot.children;
     for (const k of ["ok", "bad", "warn", "stop", "off", "busy"]) b.classList.toggle(k, st[0] === k);
     part(top, [c.name, c.image, c.tier], () => [el("span", { class: "c-ic" }, icon(TIER_ICON[c.tier])), el("span", { class: "c-nm" }, el("button", { type: "button", class: "c-open", title: c.name }, c.name), el("small", { title: c.image }, c.image)), el("span", { class: "c-tier" }, t(`box.tier.${c.tier}`))]);
-    part(badge, [st, full, extra], () => [el("span", { class: `badge ${st[0]}`, title: st[2] + full }, mark(st), el("span", {}, st[2] + full)), extra ? el("span", { class: "badge warn" }, mark(["warn", "!"]), el("span", {}, t(`problem.${extra}`))) : null]);
+    part(badge, [st, full, extra, c.update === true], () => [el("span", { class: `badge ${st[0]}`, title: st[2] + full }, mark(st), el("span", {}, st[2] + full)), extra ? el("span", { class: "badge warn" }, mark(["warn", "!"]), el("span", {}, t(`problem.${extra}`))) : null, c.update ? el("span", { class: "badge new", title: t("up.new") }, mark(["busy", "⇧"]), el("span", {}, t("up.badge"))) : null]);
     part(use, [c.state, s.busy.has(c.name), c.cpu, c.mem, c.limit, c.history, c.state === "running" ? c.cpu == null && young(c) : past(c)], () => usage(s, c));
     part(ports, [c.ports, c.ports.map((p) => portAddress(s, c, p))], () => c.ports.length ? c.ports.map((p) => {
       const url = portAddress(s, c, p), body = [`:${p.public} `, el("small", {}, t(`box.scope.${p.scope}`), url ? " ↗" : "")];
@@ -229,6 +230,7 @@
     const n = counts(servers.filter((s) => !ui.srv || s.id === ui.srv));
     for (const b of bar.querySelectorAll("[data-st]")) { const text = `${{ bad: "✕ ", warn: "! " }[b.dataset.st] || ""}${t(`box.st.${b.dataset.st || "all"}`, { n: n[b.dataset.st] })}`; if (b.textContent !== text) b.textContent = text; }
     titleCount(counts().bad);
+    who.draw(servers);
     drawBand();
   }
 
@@ -314,7 +316,7 @@
   }
 
   // ------------------------------------------------------------ 시작·중지·재시작
-  const DOING = { start: "box.doing.start", unpause: "box.doing.start", stop: "box.doing.stop", restart: "box.doing.restart", apply: "box.doing.apply", remove: "box.doing.remove" };
+  const DOING = { upgrade: "up.doing", start: "box.doing.start", unpause: "box.doing.start", stop: "box.doing.stop", restart: "box.doing.restart", apply: "box.doing.apply", remove: "box.doing.remove" };
   async function busy(s, names, op, fn) {
     names.forEach((n) => s.busy.set(n, t(DOING[op])));
     refresh();
@@ -328,7 +330,7 @@
   // DAC 로 만든 묶음은 실행기가 순서대로 하고 끝날 때까지 지켜본다
   async function stackJob(s, name, op, body = {}) {
     const j = await busy(s, membersOf(s, name).map((c) => c.name), op, async () => track(s, el("div"), await send(u(`/api/stacks/${op}`, s), "POST", { name, ...body }), name)).catch((err) => { toast(`${name}: ${t("common.failed")}`, "fail", err.message); return null; });
-    if (j?.state === "success") toast(t(`box.did.${op}`, { name }));
+    if (j?.state === "success") toast(t(op === "upgrade" ? `up.did.${j.result.applied}` : `box.did.${op}`, { name }));
     else if (j) await form({ title: `${name}: ${t("common.failed")}`, intro: el("div", {}, el("p", {}, t(`job.error.${j.code}`)), j.detail ? el("pre", { class: "job-log" }, j.detail) : null), fields: [], submit: t("common.close"), noCancel: true, wide: true });
     return j?.state === "success";
   }
@@ -339,6 +341,17 @@
     const failed = [];
     await busy(s, cs.map((c) => c.name), op, () => pool(cs, (c) => direct(s, c, op).catch((err) => failed.push(`${c.name}: ${err.message}`))));
     if (failed.length) toast(`${name}: ${t("common.failed")}`, "fail", failed.join("\n")); else toast(t(`box.did.${op}`, { name }));
+  }
+  // 업데이트: 같은 태그의 새 이미지로. 묶음 전체가 잠시 멈추므로 먼저 알린다
+  async function upgrade(s, name) {
+    if (await confirmSimple(t("up.title", { name }), t("up.body", { n: membersOf(s, name).length }), t("up.go"))) await stackJob(s, name, "upgrade");
+  }
+  // 상세에 보일 것: 새 버전이 있으면 눈에 띄게, 아니면 한 줄로. 예전 버전의 노드는 알려 주지 않는다
+  function updateInfo(s, x, name, cs) {
+    if (!s.data.updates || s.lost) return [null, null];
+    const names = cs.filter((c) => c.update).map((c) => c.name), off = fixed(s) || cs.some((c) => s.busy.has(c.name)) || x?.state === "failed", go = (cls) => x ? act(t("up.go"), () => upgrade(s, name), cls, off) : null;
+    if (names.length) return [el("div", { class: "prob new" }, el("b", {}, `⇧ ${t("up.new")}`), el("p", {}, x ? t(cs.length > 1 ? "up.which" : "up.new_body", { names: names.join(", ") }) : t("up.outside")), go("primary")), null];
+    return [null, [t(cs.some((c) => c.update === false) ? "up.latest" : s.data.updates.enabled ? "up.unknown" : "up.off"), " ", go("")]];
   }
   async function removeStack(s, x) {
     const v = await confirmTyped({ title: t("services.remove_title", { name: x.name }), message: t("box.remove_stack", { n: membersOf(s, x.name).length }), expect: x.name,
@@ -366,6 +379,7 @@
       const pre = el("pre", { class: "yaml-ro", tabindex: "0" }, t("common.loading"));
       body.replaceChildren(el("p", { class: "muted" }, t(s.lost ? "box.lost_first" : `node.view.${s.data.view}`)), pre);
       source().then((d) => { pre.textContent = d.text; }, (err) => { pre.textContent = err.message; });
+      if (!s.lost) { const h = historyBox({ load: async () => (await getJSON(u(`${at}/history`, s))).data }); body.append(h.node); h.load(); }
       return;
     }
     if (edit?.key === key) { edit.ed?.pick(svc); body.replaceChildren(edit.node); return; }
@@ -374,6 +388,7 @@
     source().then((data) => {
       mine.ed = editor(data, { svc, reload: source, ...picks(s),
         reveal: async (service, k) => (await send(u(`${at}/reveal`, s), "POST", { service, key: k })).data.value,
+        history: async () => (await getJSON(u(`${at}/history`, s))).data,
         version: async (id) => (await getJSON(u(`${at}/versions/${id}`, s))).data,
         apply: async (b, redo, out) => {
           const j = await busy(s, membersOf(s, name).filter((c) => !redo || redo.includes(c.service)).map((c) => c.name), "apply", async () => track(s, out, await send(u("/api/compose", s), "POST", b), name));
@@ -477,7 +492,7 @@
     }
     const x = sel.kind === "stack" ? stackOf(s, sel.name) : null, ms = sel.kind === "stack" ? membersOf(s, sel.name) : [];
     if (!c && !x && !ms.length) { if (s.busy.size || edit?.ed?.working || edit?.ed?.dirty()) return; toast(t("box.gone", { name: sel.name })); close(); return; }
-    const sig = JSON.stringify(c ? [status(s, c), c.id, c.state, c.ports, c.networks, c.limit, c.problem, sel.tab, s.data.view] : [x, ms.map((m) => [m.name, status(s, m)]), sel.tab, s.data.view]);
+    const sig = JSON.stringify(c ? [status(s, c), c.id, c.state, c.ports, c.networks, c.limit, c.problem, c.update, s.data.updates?.enabled, sel.tab, s.data.view] : [x, ms.map((m) => [m.name, status(s, m), m.update]), s.data.updates?.enabled, sel.tab, s.data.view]);
     if (sig === drawn) { if (c && sel.tab === "sum") live(s, c); return; }
     const keep = panel.contains(document.activeElement) ? document.activeElement.dataset.tab || (document.activeElement.tagName === "BUTTON" ? document.activeElement.textContent : null) : null;
     const same = JSON.parse(drawn || "[]"), old = panel.querySelector(".p-body");
@@ -521,11 +536,12 @@
   function summary(s, c, body) {
     const kv = (k, v) => v == null || v === "" || Array.isArray(v) && !v.length ? [] : [el("dt", {}, k), el("dd", {}, v)];
     const br = (list) => list.flatMap((v, i) => i ? [el("br"), v] : [v]), near = s.data.containers.filter((o) => joined(c, o)), p = c.problem;
+    const x = c.stack ? stackOf(s, c.stack) : null, [newer, line] = updateInfo(s, x, c.stack, x ? membersOf(s, c.stack) : [c]);
     const more = el("div", {}), nums = el("div", { class: "p-nums" }), clue = el("div", { class: "fix-l" });
     if (p?.level === "bad" && !s.lost) { const show = () => part(clue, troubles.get(keyOf(s, c.name))?.data || null, () => clues(s, c)); show(); readTrouble(s, c, () => { show(); drawBand(); }); }
-    body.replaceChildren(...[...(solo(s, c) ? stackProblems(s, c.stack, stackOf(s, c.stack), fixed(s)) : []), p ? el("div", { class: `prob ${p.level}` }, el("b", {}, t(`problem.${p.code}`, { code: c.exit })), el("p", {}, t(`problem.${p.code}.body`)), clue, p.level === "bad" ? el("div", { class: "toolbar" }, button(t("box.see_logs"), () => { ui.sel.tab = "logs"; drawPanel(); }, "")) : null) : null,
+    body.replaceChildren(...[...(solo(s, c) ? stackProblems(s, c.stack, stackOf(s, c.stack), fixed(s)) : []), p ? el("div", { class: `prob ${p.level}` }, el("b", {}, t(`problem.${p.code}`, { code: c.exit })), el("p", {}, t(`problem.${p.code}.body`)), clue, p.level === "bad" ? el("div", { class: "toolbar" }, button(t("box.see_logs"), () => { ui.sel.tab = "logs"; drawPanel(); }, "")) : null) : null, newer,
       c.state === "running" ? nums : null,
-      el("dl", { class: "kv" }, kv(t("containers.d.image"), el("code", {}, c.image)),
+      el("dl", { class: "kv" }, kv(t("containers.d.image"), el("code", {}, c.image)), line ? kv(t("up.row"), line) : [],
         kv(t("containers.d.ports"), c.ports.length ? br(c.ports.map((o) => el("span", {}, `${o.public} → ${o.private}${o.proto === "udp" ? "/udp" : ""} `, el("small", { class: "muted" }, t(`box.scope_long.${o.scope}`))))) : t("box.no_ports")),
         kv(t("box.volumes"), c.volumes.length ? br(c.volumes) : t("box.none")), kv(t("containers.d.networks"), c.networks.join(", ")), kv(t(UP.includes(c.state) ? "box.up_for" : "box.down_for"), ago(c.since))),
       el("h3", {}, t("box.near")), el("div", { class: "near-l" }, near.length ? near.map((o) => { const b = button("", () => open(s, "box", o.name), ""); b.replaceChildren(mark(status(s, o)), ` ${o.name}`); return b; }) : el("span", { class: "muted" }, t("box.none"))),
@@ -554,7 +570,7 @@
     let show;
     try {
       const d = (await getJSON(u(`/api/monitor/points?name=${encodeURIComponent(c.name)}&period=${want}`, s))).data;
-      show = !d.points.length && young(c) ? [el("p", { class: "muted" }, t("box.measuring"))] : [chart(d, "CPU", 1, "pct", panel.clientWidth - 70), chart(d, t("monitor.mem"), 2, "bytes", panel.clientWidth - 70)];
+      show = !d.points.length && young(c) ? [el("p", { class: "muted" }, t("box.measuring"))] : [chart(d, "CPU", 1, "pct", panel.clientWidth - 70), chart(d, t("monitor.mem"), 2, "bytes", panel.clientWidth - 70, d.limit)];
     } catch (err) { show = [el("p", { class: "muted" }, err.message)]; }
     if (seg.isConnected) nums.replaceChildren(seg, ...show);   // 그사이 다른 기간을 골랐으면 버린다
   }
@@ -603,9 +619,10 @@
     if (!fresh) return top;
     if (ui.sel.tab === "edit" && x) { editTab(s, name, null, body); return top; }
     if (ui.sel.tab === "backup" && x) { backupTab(s, name, body); return top; }
-    body.replaceChildren(...[...stackProblems(s, name, x, off),
+    const [newer, line] = updateInfo(s, x, name, ms);
+    body.replaceChildren(...[...stackProblems(s, name, x, off), newer,
       el("h3", {}, t("nav.containers")), el("div", { class: "near-l" }, ms.map((c) => { const b = button("", () => open(s, "box", c.name), ""), st = status(s, c); b.replaceChildren(mark(st), ` ${c.name}`, st[0] === "ok" ? "" : el("small", { class: "muted" }, ` ${st[2]}`)); return b; })),
-      x ? el("dl", { class: "kv spaced-top" }, x.address ? [el("dt", {}, t("box.address")), el("dd", {}, x.address, " ", el("small", { class: "muted" }, t(`box.scope_long.${x.exposure}`)))] : null) : null,
+      x ? el("dl", { class: "kv spaced-top" }, x.address ? [el("dt", {}, t("box.address")), el("dd", {}, x.address, " ", el("small", { class: "muted" }, t(`box.scope_long.${x.exposure}`)))] : null, line && ms.length ? [el("dt", {}, t("up.row")), el("dd", {}, line)] : null) : null,
       x?.login && x.state !== "failed" && !fixed(s) ? el("div", {}, el("h3", {}, t("services.login")), secretBox(name, s.id)) : null
       ].filter(Boolean));
     return top;
