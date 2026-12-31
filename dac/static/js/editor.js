@@ -217,8 +217,11 @@ window.DAC.editor = (data, opt) => {
   const name = el("input", { type: "text", id: "ed-name", maxlength: 40, autocomplete: "off", spellcheck: "false" }), top = opt.create ? el("div", { class: "f ed-name" }, el("label", { for: "ed-name" }, t("ed.name")), name) : null;
   const olds = el("select", { "aria-label": t("ed.versions") });
   const names = el("datalist", { id: "new-images" }), img = el("input", { type: "text", id: "new-image", list: "new-images", placeholder: "nginx:1.30", autocomplete: "off", spellcheck: "false" }), plus = button(t("ed.add_go"), add, "primary");
-  const adder = el("div", { class: "f ed-add", hidden: "" }, el("label", { for: "new-image" }, t("ed.add_image")), el("div", { class: "row" }, img, plus), names, el("p", { class: "muted small" }, t("ed.add_help")));
-  const node = el("div", { class: "ed-wrap" }, top, el("div", { class: "ed" }, el("div", { class: "ed-form" }, svcs, adder, form), el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), olds), code, errs)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
+  // 누르면 이미지 칸을 채울 뿐이다. 버전을 적어 둔다 (latest 는 언제 바뀔지 모른다)
+  const OFTEN = ["nginx:1.29", "httpd:2.4", "postgres:17", "mysql:8.4", "mariadb:11.8", "redis:8", "mongo:8", "adminer:5"];
+  const often = el("div", { class: "often", role: "group", "aria-label": t("ed.often") }, OFTEN.map((x) => button(x, () => { img.value = x; autoName(); img.focus(); })));
+  const adder = el("div", { class: "f ed-add", hidden: "" }, el("label", { for: "new-image" }, t("ed.add_image")), often, el("div", { class: "row" }, img, plus), names, el("p", { class: "muted small" }, t("ed.add_help")));
+  const node = el("div", { class: "ed-wrap" }, el("div", { class: "ed" }, el("div", { class: "ed-form" }, svcs, adder, top, form), el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), olds), code, errs)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
   const fresh = () => (ed.fresh[ed.svc] ||= {}), seen = () => (ed.seen[ed.svc] ||= {}), dirty = () => ed.text !== data.text || !!ed.version || Object.values(ed.fresh).some((o) => Object.keys(o).length);
 
   function parse() {
@@ -407,11 +410,23 @@ window.DAC.editor = (data, opt) => {
       svcs.querySelector(".btn")?.focus();
     } finally { ed.adding = plus.disabled = false; foot(); }
   }
+  const uniq = (x, no, sep = "-") => { let n = x, i = 1; while (no(n)) n = `${x}${sep}${++i}`; return n; };
+  const baseOf = (image) => image.split("@")[0].split("/").pop().split(":")[0].toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 30);
+  const freeName = (base) => uniq(base, (n) => opt.create.names.includes(n) || opt.create.kept.includes(n));
+  // 이름을 직접 적지 않았으면 이미지 이름을 따라간다
+  let guessed = "";
+  function autoName() {
+    if (!opt.create || ed.text.trim() || data.name !== guessed) return;
+    const base = baseOf(img.value.trim());
+    name.value = data.name = guessed = base ? freeName(base) : "";
+    foot();
+  }
+  img.addEventListener("input", autoName);
   // 이미지 이름과 이미지가 알려 준 포트·볼륨으로 서비스 하나를 쓴다
   function insert(image, h) {
-    const first = !ed.text.trim(), list = first ? [] : ed.list, uniq = (x, no, sep = "-") => { let n = x, i = 1; while (no(n)) n = `${x}${sep}${++i}`; return n; };
-    const base = image.split("@")[0].split("/").pop().split(":")[0].toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 30) || "app", svc = uniq(base, (n) => list.includes(n));
-    if (first && !data.name) name.value = data.name = uniq(base, (n) => opt.create.names.includes(n) || opt.create.kept.includes(n));
+    const first = !ed.text.trim(), list = first ? [] : ed.list;
+    const base = baseOf(image) || "app", svc = uniq(base, (n) => list.includes(n));
+    if (first && !data.name) name.value = data.name = freeName(base);
     const used = new Set([...data.ports, ...(ed.text.match(/\d+(?=:\d)/g) || []).map(Number)]), free = (p) => { let n = p < 1024 ? 8080 : p; while (used.has(n)) n++; used.add(n); return n; };
     const vols = [], old = first ? [] : Y.volumes(ed.text), need = NEEDS[base], part = (k, rows) => rows.length ? [`    ${k}:`, ...rows] : [];
     const ports = h.ports.filter((p) => !DB_PORTS.includes(p)).slice(0, 2).map((p) => `      - "127.0.0.1:${free(p)}:${p}"`);

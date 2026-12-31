@@ -2,7 +2,7 @@
 // 서버: 알림 → 지금 값 → 그래프 → 최근 이벤트. 10초마다 새로 읽는다 (화면이 가려져 있으면 쉰다).
 (() => {
   const { t, el, table: tbl, chip, fmt, fmtTime, button, getJSON, send, showError, chart, pct, rate, link } = window.DAC;
-  const box = document.getElementById("monitor");
+  const box = document.getElementById("monitor"), SERVER = new URLSearchParams(location.search).get("server") || "local";
   const label = (n) => n === "" ? t("monitor.server") : n === "@dac" ? t("monitor.self") : n;
   let period = "hour", target = "", series = null;
   const alerts = el("div", {}), charts = el("div", { class: "chart-grid" }), table = el("div", {}), events = el("div", {}), note = el("p", { class: "muted small", role: "status" });
@@ -31,18 +31,25 @@
     draw();
   }
 
+  const STACK = ["failed", "missing", "address_changed", "no_lan"], OWN = ["disk", "docker_down", "backup_failed", "backup_late"];
+  // 묶음의 문제와 위험한 설정은 첫 화면과 같은 문구를 쓴다
+  const say = (code, part) => { const k = `alert.${code}.${part}`, v = t(k); return v !== k ? v : t(part === "title" ? `problem.${code}` : `problem.${code}.body`); };
+  const go = (a) => OWN.includes(a.code) ? { disk: link("/cleanup"), docker_down: "/" }[a.code] || link("/backups") : `/#${STACK.includes(a.code) ? "stack:" : ""}${SERVER}/${encodeURIComponent(a.name)}`;
+  const mark = (a) => a.ended ? null : el("i", { class: `st ${a.level}`, "aria-hidden": "true" }, a.level === "bad" ? "✕" : "!");
   function alertCard(a) {
-    return el("section", { class: "card" }, el("h2", {}, a.name ? `${a.name}: ` : "", t(`alert.${a.code}.title`), " ",
-      a.ended ? chip(t("alert.ended"), "good") : chip(t(a.acked ? "alert.acked" : "alert.active"), a.acked ? "" : "danger")),
-    a.ended ? null : el("p", {}, t(`alert.${a.code}.body`)), el("p", { class: "muted small" }, t(a.ended ? "alert.from_to" : "alert.since", { from: fmtTime(a.started), to: fmtTime(a.ended) })),
-    a.ended ? null : el("div", { class: "toolbar" }, el("a", { class: "btn primary", href: { disk: link("/cleanup"), backup_failed: link("/backups"), backup_late: link("/backups") }[a.code] || "/" }, t({ disk: "module.cleanup.name", backup_failed: "module.backups.name", backup_late: "module.backups.name" }[a.code] || "nav.containers")),
-      a.acked ? null : button(t("alert.ack"), async () => { await send("/api/alerts/ack", "POST", { id: a.id }); await loadNow(); window.DAC.alertBadge(); }, "")));
+    const known = t(`alert.${a.code}.title`) !== `alert.${a.code}.title` || STACK.includes(a.code);   // 위험한 설정은 늘 있는 것이라 '확인했음'이 없다
+    return el("section", { class: `card alert ${a.ended ? "" : a.level}` }, el("h2", {}, mark(a), " ", a.name ? `${a.name}: ` : "", say(a.code, "title"), " ",
+      a.ended ? chip(t("alert.ended"), "good") : chip(t(a.acked ? "alert.acked" : "alert.active"), a.acked ? "" : a.level === "bad" ? "danger" : "warn")),
+    a.ended ? null : el("p", {}, say(a.code, "body")), el("p", { class: "muted small" }, t(a.ended ? "alert.from_to" : "alert.since", { from: fmtTime(a.started), to: fmtTime(a.ended) })),
+    a.ended ? null : el("div", { class: "toolbar" }, el("a", { class: "btn primary", href: go(a) }, t({ disk: "module.cleanup.name", backup_failed: "module.backups.name", backup_late: "module.backups.name" }[a.code] || "nav.containers")),
+      a.acked || !known ? null : button(t("alert.ack"), async () => { await send("/api/alerts/ack", "POST", { id: a.id }); await loadNow(); window.DAC.alertBadge(); }, "")));
   }
 
   async function loadNow() {
     const d = (await getJSON("/api/monitor")).data;
     const on = d.alerts.filter((a) => !a.ended), old = d.alerts.filter((a) => a.ended);
-    alerts.replaceChildren(...(on.length ? on.map(alertCard) : [el("p", { class: "ok-line" }, chip("✓", "good"), " ", t("alert.none"))]), ...[d.late ? el("p", { class: "error" }, t("monitor.late")) : null,
+    const part = (level) => { const of = on.filter((a) => a.level === level); return of.length ? [el("h2", { class: "alert-h" }, t(`alert.${level}_n`, { n: of.length })), ...of.map(alertCard)] : []; };
+    alerts.replaceChildren(...(on.length ? [...part("bad"), ...part("warn")] : [el("p", { class: "ok-line" }, chip("✓", "good"), " ", t("alert.none"))]), ...[d.late ? el("p", { class: "error" }, t("monitor.late")) : null,
       old.length ? el("details", { class: "card" }, el("summary", {}, t("alert.old", { n: old.length })), old.map(alertCard)) : null].filter(Boolean));
     const names = ["", ...d.now.map((r) => r.name).filter((n) => n && n !== "@dac"), "@dac"];
     if (!names.includes(target)) names.push(target);

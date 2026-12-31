@@ -36,10 +36,20 @@ window.DAC = (() => {
   const link = (path) => SERVER === "local" ? path : on(path);
   document.getElementById("server-pick")?.addEventListener("change", (e) => { location.search = e.target.value === "local" ? "" : `?server=${encodeURIComponent(e.target.value)}`; });
 
+  // 브라우저에 기억해 두는 것. 저장소를 쓸 수 없어도(차단, 가득 참) 화면은 그대로 동작한다
+  const store = {
+    get(key, or = null) { try { const v = JSON.parse(localStorage.getItem(key)); return v ?? or; } catch { return or; } },
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 이번 화면에서만 쓴다 */ } },
+  };
+  // 다른 탭을 보고 있어도 알 수 있게 탭 제목 앞에 수를 붙인다
+  const TITLE = document.title;
+  const titleCount = (n) => { document.title = n ? `(${n}) ${TITLE}` : TITLE; };
+
   async function request(url, opts = {}) {
     if (url.startsWith("/api/")) url = on(url);
     const headers = { Accept: "application/json", ...(opts.headers || {}) };
     if (opts.method && opts.method !== "GET") { headers["X-CSRF-Token"] = csrf; }
+    if (document.hidden) headers["X-DAC-Background"] = "1";   // 가려진 탭이 읽는 것은 로그인 시간을 늘리지 않는다
     const r = await fetch(url, { credentials: "same-origin", ...opts, headers });
     if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search); throw new Error(t("error.401")); }
     let body = null;
@@ -365,13 +375,14 @@ window.DAC = (() => {
     const got = await Promise.all(SERVERS.map((s) => getJSON(on("/api/alerts/count", s)).then((r) => r.data.alerts, () => 0)));   // 배지 때문에 화면에 오류를 띄우지 않는다
     const n = got.reduce((x, y) => x + y, 0), at = SERVERS[got.findIndex(Boolean)];
     if (at && !got[SERVERS.indexOf(SERVER)]) a.href = at === "local" ? "/servers" : `/servers?server=${at}`;   // 알림이 있는 서버로
+    if (!document.getElementById("servers")) titleCount(n);   // 첫 화면은 고장 난 수를 직접 붙인다
     a.querySelector(".nav-count")?.remove();
     if (n) a.append(" ", el("span", { class: "nav-count", title: t("alert.count", { n }) }, String(n)));
   }
   alertBadge();
-  setInterval(() => { if (!document.hidden) alertBadge(); }, 60000);
+  setInterval(alertBadge, 60000);
 
-  return { on, link, alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, fmtTime, copyText, table };
+  return { on, link, store, titleCount, alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, fmtTime, copyText, table };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.
