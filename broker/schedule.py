@@ -3,16 +3,17 @@ import os
 import sys
 import time
 
-from dac.engine import schedule
+from dac.engine import schedule, stack_import
 from dac.engine.hostinfo import Host
 from dac.engine.jobs import JobError, Store
 
 
 def tick(host, store):
-    if not schedule.pending(host, time.time()):
+    kind = stack_import.RECOVER if stack_import.pending(host) else schedule.KIND if schedule.pending(host, time.time()) else None   # 도중에 꺼진 가져오기를 먼저 되돌린다
+    if not kind:
         return None
     try:
-        return store.submit(schedule.KIND, {}, {"user": None, "source": "schedule"})
+        return store.submit(kind, {}, {"user": None, "source": "schedule"})
     except JobError:   # job_busy: 다른 작업이 끝난 뒤 다음 번에
         return None
 

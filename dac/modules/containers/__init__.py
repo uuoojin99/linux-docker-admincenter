@@ -110,3 +110,18 @@ def api_reveal(name: str):
     """'값 보기'를 눌렀을 때만. 누가 봤는지 기록하고 값은 기록하지 않는다."""
     body = {**ops.json_body(), "name": name}
     return ops.done(ops.perform("docker_stack.reveal", body, target=name, audit_params={k: str(body.get(k))[:128] for k in ("service", "key")}))
+
+
+# ---------------- DAC 밖의 컨테이너 가져오기 ----------------
+@bp.get("/api/import")
+def api_import_preview():
+    """만들어질 글, 복사할 볼륨, 가져올 수 없는 이유, 버리는 설정. 비밀값은 *** 로 가려져 온다."""
+    params = {k: request.args[k] for k in ("project", "container", "name", "exposure") if request.args.get(k)}
+    return ops.done(ops.query("docker_import.preview", params, timeout=60))
+
+
+@bp.post("/api/import")
+def api_import():
+    body = {"project": None, "container": None, **ops.json_body()}
+    res = ops.perform("docker_import.run", body, target=str(body.get("name"))[:64], audit_params={k: str(body.get(k) or "")[:128] for k in ("project", "container", "exposure")})
+    return ops.done(job=res["data"]["job"], kind="docker_import.run")

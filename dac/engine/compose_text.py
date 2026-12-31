@@ -105,6 +105,24 @@ def redact(message, text):
 
 
 # ---------------- 이미 있는 컨테이너 → Compose 글 (보기 전용) ----------------
+FLAG_RE = re.compile(r"(?i)^-{1,2}[\w.-]*(?:pass|secret|token|credential|api-?key)[\w.-]*$")
+INLINE_RE = re.compile(r"""(?i)((?:^|\s)-{1,2}[\w.-]*(?:pass|secret|token|credential|api-?key)[\w.-]*[= ]\s*)("[^"]*"|'[^']*'|[^\s"']+)""")
+
+
+def hide_args(args):
+    """명령의 비밀값을 가린다: --password=값, --requirepass 값, sh -c 안에 적은 것"""
+    out = []
+    for i, a in enumerate(args):
+        a = str(a)
+        if i and FLAG_RE.fullmatch(str(args[i - 1])) or URL_RE.search(a):
+            out.append(MASK)
+        elif re.search(r"\s", a):
+            out.append(INLINE_RE.sub(rf"\1{MASK}", a))
+        else:
+            out.append(ARG_RE.sub(rf"\1{MASK}", a))
+    return out
+
+
 def _q(v):
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -136,14 +154,13 @@ def from_inspect(c, image=None):
     cfg, hc, base = c.get("Config") or {}, c.get("HostConfig") or {}, (image or {}).get("Config") or {}
     name = (c.get("Name") or "app").lstrip("/")
     hide = lambda k, v: MASK if v and is_secret(k, v) else v   # noqa: E731
-    args = lambda v: [MASK if URL_RE.search(a) else ARG_RE.sub(rf"\1{MASK}", a) for a in v]   # noqa: E731
     env = dict(str(e).partition("=")[::2] for e in cfg.get("Env") or [] if e not in (base.get("Env") or []))
     labels = {k: hide(k, v) for k, v in (cfg.get("Labels") or {}).items() if not k.startswith(("com.docker.compose.", "dac.", "desktop.docker.")) and (base.get("Labels") or {}).get(k) != v}
     s = {"image": cfg.get("Image"), "container_name": name}
     for key, field in (("entrypoint", "Entrypoint"), ("command", "Cmd")):
         v = cfg.get(field)
         if v and v != base.get(field):
-            s[key] = args([v] if isinstance(v, str) else v)
+            s[key] = hide_args([v] if isinstance(v, str) else v)
     s["ports"] = [f"{b.get('HostIp') + ':' if b.get('HostIp') else ''}{b.get('HostPort')}:{k.replace('/tcp', '')}" for k, bs in (hc.get("PortBindings") or {}).items() for b in bs or []]
     s["environment"] = {k: hide(k, v) for k, v in env.items()}
     s["volumes"] = [f"{m.get('Name') or m.get('Source')}:{m.get('Destination')}{'' if m.get('RW') else ':ro'}" for m in c.get("Mounts") or [] if m.get("Type") in ("volume", "bind")]

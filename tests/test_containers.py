@@ -228,7 +228,7 @@ class Pull(Base):
     def test_kinds(self):
         with self.assertRaises(JobError):
             jobkinds.validate("docker_image.build", {})
-        self.assertEqual(set(jobkinds.SPEC) | set(schedule.INTERNAL), set(jobkinds.JOBS))
+        self.assertEqual(set(jobkinds.SPEC) | set(jobkinds.INTERNAL), set(jobkinds.JOBS))
 
 
 if __name__ == "__main__":

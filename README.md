@@ -183,6 +183,7 @@ sh tests/run_all.sh                             # 자동 시험. 실제 시스�
 sudo python3 tests/real/verify_editor.py        # 실제 도커에서 편집과 되돌리기 확인
 sudo python3 tests/real/verify_update.py        # 실제 도커에서 업데이트와 되돌리기, 이미지 유지 확인
 sudo python3 tests/real/verify_files.py         # 실제 도커에서 볼륨 파일 올리기·받기 확인
+sudo python3 tests/real/verify_import.py        # 실제 도커에서 DAC로 가져오기 확인
 sudo python3 tests/real/verify_security.py      # 실제 도커 확인. dacverify- 이름으로 만들고 지움
 ```
 

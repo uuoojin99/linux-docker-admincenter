@@ -36,8 +36,8 @@ class ImageHost(RealHost):
         self.bad, self.crash, self.made, self.on_up = set(), {}, 0, None
 
     def run(self, cmd, log=None, timeout=60, env=None):
-        if cmd[0] == "/usr/bin/tar":
-            if "tar" in self.fail:
+        if cmd[0] in ("/usr/bin/tar", "/usr/bin/cp"):
+            if os.path.basename(cmd[0]) in self.fail:
                 return 2, "tar: disk error"
             r = subprocess.run(cmd, capture_output=True, text=True, check=False)
             return r.returncode, r.stdout + r.stderr
@@ -79,7 +79,7 @@ class ImageHost(RealHost):
                 if full not in fake.volumes:
                     fake.add_volume(full, labels={"dac.managed": "true"})
                     fake.volumes[full]["Mountpoint"] = f"/var/lib/docker/volumes/{full}/_data"
-                    os.makedirs(self.path(fake.volumes[full]["Mountpoint"]))
+                    os.makedirs(self.path(fake.volumes[full]["Mountpoint"]), exist_ok=True)
             only = [a for a in args if a in cfg["services"]]
             ran = []
             for n, s in cfg["services"].items():

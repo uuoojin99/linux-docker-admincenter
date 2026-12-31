@@ -440,11 +440,12 @@ def remove(host, params, p):
     return {"name": name, "data_kept": not params["with_data"]}
 
 
-def compose(host, params, p):
+def compose(host, params, p, shown=None, ours=(), before=contextlib.nullcontext):
     """Compose 원문으로 묶음을 만들거나 고친다. 정책을 검사하고 저장한 결과로 실행한다.
 
     고칠 때는 바뀐 서비스만 다시 만든다. 켜지지 않으면 이전 설정으로 다시 만들어 되돌린다.
     메모리·CPU·재시작만 바뀌었으면 실행 중에 적용한다. backup 이면 먼저 데이터를 복사하고, 실패하면 데이터까지 되돌린다.
+    아래 셋은 가져오기(stack_import.py)만 쓴다. shown: 비밀값을 가린 글, ours: 곧 비울 포트, before: 모든 검사를 마치고 켜기 직전에 할 일.
     """
     name, exposure, raw = params["name"], params["exposure"], params["text"]
     if hides_files(raw):
@@ -454,7 +455,6 @@ def compose(host, params, p):
         _claim(host, name, CUSTOM, [], ())
         meta = {"name": name, "template": CUSTOM, "port": None, "domain": None, "created": time.time()}
         auto = "local"   # 주소를 쓰지 않은 포트
-        _mkdir(_stack_dir(host, name))
     else:
         meta = _active(host, name)
         if meta["status"] not in ("ready", "failed"):
@@ -469,6 +469,8 @@ def compose(host, params, p):
     source = load_version(host, name, params["version"])["cfg"] if params["version"] else saved
     new = {**meta, "template": CUSTOM, "origin": kind_of(meta), "exposure": exposure, "auto": auto, "ip": _bind_ip(host, auto), "lan": server_lan_ip(host)}
     p.step("check")
+    if params["create"]:   # 위의 검사에서 거부되면 폴더를 남기지 않는다 (남으면 그 이름을 다시 쓸 수 없다)
+        _mkdir(_stack_dir(host, name))
     editing = not params["create"] and meta["status"] == "ready"
     try:
         _write_compose(path, raw)
@@ -477,7 +479,7 @@ def compose(host, params, p):
         except JobError as e:
             raise JobError(e.code, compose_text.redact(e.detail or "", raw)) from None
         check(host, name, cfg, exposure)
-        body = compose_text.mask(raw, cfg, hidden)
+        body = shown or compose_text.mask(raw, cfg, hidden)
         if body != raw:   # 가린 글이 같은 설정인지 확인한 뒤에만 쓴다
             _write_compose(path, body)
             try:
@@ -487,7 +489,7 @@ def compose(host, params, p):
             if not same:
                 raise JobError("secret_place")
         ports = _published(cfg)
-        busy = busy_ports(host, host.docker.containers()) & set(ports) - set(_published(saved) if editing else ())
+        busy = busy_ports(host, host.docker.containers()) & set(ports) - set(_published(saved) if editing else ours)
         if not editing:
             _check_volumes(host, name, cfg.get("volumes") or {}, True)
         if busy:
@@ -517,7 +519,8 @@ def compose(host, params, p):
         _save_meta(host, new, status="creating")
         with _cleanup(host, p, new):
             save(host, name, cfg, exposure)
-            launch(host, p, name)
+            with before():
+                launch(host, p, name, only_missing=shown is not None)
             _settle(host, name)
         result = "created"
     _save_meta(host, new, status="ready")

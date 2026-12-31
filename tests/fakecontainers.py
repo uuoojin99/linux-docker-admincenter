@@ -166,6 +166,7 @@ class StatefulDocker(FakeDocker):
             return 204, None
         if op == "update":
             self.updated.append(body)
+            c["HostConfig"].update(body)
             return 200, {"Warnings": []}
         now = c["State"]["Status"]
         if op == "start" and now == "running" or op == "stop" and now == "exited":

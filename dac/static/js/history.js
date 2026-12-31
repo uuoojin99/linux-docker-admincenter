@@ -6,13 +6,13 @@ window.DAC.historyBox = (opt) => {
   const title = el("summary", {}, t("hist.title")), list = el("div", {}), node = el("details", { class: "hist", hidden: "" }, title, list);
   const DONE = { update_undone: ["warn", "hist.undone"], undo_failed: ["danger", "hist.undo_failed"] };
   function row(h, first) {
-    const [cls, key] = DONE[h.result] || ["good", "hist.done"], images = Object.values(h.images), what = h.kind === "update" ? t("hist.update") : t("hist.edit");
+    const [cls, key] = DONE[h.result] || ["good", "hist.done"], images = Object.values(h.images), what = t(`hist.${h.kind}`);
     const more = (sign, text) => sign === "…" ? el("span", { class: "muted" }, t("hist.more", { n: text })) : el("span", { class: sign === "+" ? "add" : "del" }, `${sign} ${text}\n`);
     const d = el("details", { class: "hist-r" }, el("summary", {}, el("b", {}, what), " ", chip(t(key), cls), el("small", { class: "muted" }, ` ${fmtTime(h.created)} · ${h.by || t("hist.nobody")}`)),
       images.length ? el("p", {}, t("hist.images", { names: images.join(", ") })) : null,
       h.lines.length ? el("pre", { class: "diff", tabindex: "0", "aria-label": t("hist.lines") }, h.lines.map(([a, b]) => more(a, b))) : null,
       h.secrets.length ? el("p", { class: "small" }, t("hist.secrets", { names: h.secrets.join(", ") })) : null,
-      !h.lines.length && !h.secrets.length && !images.length ? el("p", { class: "muted small" }, t("hist.blank")) : null,
+      !h.lines.length && !h.secrets.length && !images.length && h.kind !== "import" ? el("p", { class: "muted small" }, t("hist.blank")) : null,
       h.revert && opt.pick ? button(t("hist.revert"), () => opt.pick(h.id)) : h.kind === "update" && h.result === "updated" ? el("p", { class: "muted small" }, t("hist.by_backup")) : null);
     d.open = first;
     return d;

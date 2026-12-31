@@ -88,6 +88,14 @@ class Deny(Base):
         self.assertEqual((r.status_code, r.get_json()["data"]["kind"]), (200, "docker_stack.upgrade"))
         self.assertEqual((self.log()[-1]["action"], self.log()[-1]["target"]), ("docker_stack.upgrade", "shop"))
 
+    def test_import_api(self):
+        self.assertEqual(self.get("/api/import?project=old&name=a&exposure=local", self.app.test_client()).status_code, 401)
+        self.assertEqual(self.send("POST", "/api/import", csrf=False).status_code, 400)
+        self.assertEqual(self.get("/api/import?project=old&name=../x&exposure=local").get_json()["code"], "invalid_param")
+        self.assertEqual(self.get("/api/import?project=nope&name=a&exposure=local").status_code, 404)
+        r = self.send("POST", "/api/import", {"project": "old", "name": "a", "exposure": "local", "ids": ["x"]})
+        self.assertEqual((r.status_code, self.log()[-1]["action"], self.log()[-1]["params"]), (400, "docker_import.run", {"project": "old", "container": "", "exposure": "local"}))
+
     def test_file_api(self):
         T = "0" * 32
         anon = self.app.test_client()

@@ -162,6 +162,12 @@ class Deny(EditBase):
         self.refused("port_in_use", self.source()["text"].replace("18080", "9999"), "9999")
         self.assertEqual(set(self.source()["ports"]) & {9999, 18080}, {9999})   # 자기 포트는 남이 쓰는 것이 아니다
 
+    def test_refused_create_leaves_the_name_free(self):
+        self.host.free = 1
+        self.assertEqual(self.save("services: {a: {image: 'a:1'}}", name="fresh", create=True)["code"], "disk_low")
+        self.host.free = 50 * 2 ** 30
+        self.ok("services: {a: {image: 'a:1'}}", name="fresh", create=True)
+
     def test_mask_without_a_value(self):
         t = self.source()["text"]
         self.refused("secret_missing", t.replace("      TZ: Asia/Seoul\n", '      NEW_TOKEN: "***"\n'), "web: NEW_TOKEN")

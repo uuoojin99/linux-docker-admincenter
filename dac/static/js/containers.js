@@ -2,7 +2,7 @@
 // 첫 화면: 서버마다 컨테이너 상자를 늘어놓고, 누르면 오른쪽에서 상세를 연다. 4초마다 새로 읽는다.
 // 서버마다 따로 읽으므로 한 서버가 느리거나 끊겨도 나머지는 그대로다.
 (() => {
-  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox, historyBox, filesBox, access, on, store, titleCount } = window.DAC;
+  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox, historyBox, filesBox, importBox, access, on, store, titleCount } = window.DAC;
   const $ = (id) => document.getElementById(id);
   const bar = $("bar"), area = $("servers"), panel = $("panel"), layout = panel.parentElement, band = $("fix");
   const EVERY = 4000, HIDDEN_EVERY = 30000, NO_LINK = ["bridge", "host", "none"], UP = ["running", "paused", "restarting"];
@@ -437,6 +437,14 @@
     body.replaceChildren(el("p", { class: "muted" }, t(c.managed ? "ed.readonly_single" : "ed.readonly")), pre);
     getJSON(u(`/api/containers/${c.id}/yaml`, s)).then((r) => { pre.textContent = r.data.text; }, (err) => { pre.textContent = err.message; });
   }
+  // 끝난 뒤의 안내(원래 것 지우는 방법)는 다른 것을 열 때까지 남긴다
+  function bringIn(s, source, from, body) {
+    const at = el("div", {});
+    body.replaceChildren(at);
+    importBox(at, { server: s.id, source, from,
+      run: async (go) => { const mine = s.data.containers.filter((c) => source.project ? c.stack === source.project : c.id === source.container).map((c) => c.name); return busy(s, mine, "import", async () => track(s, el("div"), await go(), from)); },
+      open: async (name) => { await load(s, true); const c = membersOf(s, name); open(s, c.length === 1 ? "box" : "stack", c.length === 1 ? c[0].name : name); } });
+  }
   window.addEventListener("beforeunload", (e) => { if (edit?.ed?.dirty()) e.preventDefault(); });
 
   // ------------------------------------------------------------ 상세 패널
@@ -496,7 +504,7 @@
     if (sig === drawn) { if (c && sel.tab === "sum") live(s, c); return; }
     const keep = panel.contains(document.activeElement) ? document.activeElement.dataset.tab || (document.activeElement.tagName === "BUTTON" ? document.activeElement.textContent : null) : null;
     const same = JSON.parse(drawn || "[]"), old = panel.querySelector(".p-body");
-    const stay = old?.dataset.of === `${sel.kind}/${sel.name}/${sel.tab}` && (["edit", "files", "backup"].includes(sel.tab) || sel.tab === "logs" && logs && same[1] === c?.id && same[2] === c?.state) ? old : null;
+    const stay = old?.dataset.of === `${sel.kind}/${sel.name}/${sel.tab}` && (["edit", "files", "backup", "import"].includes(sel.tab) || sel.tab === "logs" && logs && same[1] === c?.id && same[2] === c?.state) ? old : null;
     drawn = sig;
     panel.hidden = false;
     layout.classList.add("open");
@@ -527,8 +535,8 @@
       up ? act(`■ ${t("containers.op.stop")}`, () => power(s, c, "stop"), "", off) : null,
       run && !s.lost ? openLink(webAddress(s, c)) : null,
       x ? (solo(s, c) ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null) : act(t("common.delete"), () => removeBox(s, c), "danger", off || up || !mine, !mine ? t("box.no_delete") : up ? t("box.stop_first") : "")]),
-    tabs(["sum", "logs", "edit", ...(x && !s.lost ? ["files"] : []), ...(x && !fixed(s) ? ["backup"] : [])])];
-    if (fresh) ({ sum: summary, logs: logTab, edit: x ? () => editTab(s, c.stack, c.service, body) : yamlTab, files: () => filesTab(s, c.stack, body, c.service), backup: () => backupTab(s, c.stack, body) })[ui.sel.tab](s, c, body);
+    tabs(["sum", "logs", "edit", ...(x || fixed(s) ? [] : ["import"]), ...(x && !s.lost ? ["files"] : []), ...(x && !fixed(s) ? ["backup"] : [])])];
+    if (fresh) ({ sum: summary, logs: logTab, edit: x ? () => editTab(s, c.stack, c.service, body) : yamlTab, import: () => bringIn(s, c.stack ? { project: c.stack } : { container: c.id }, c.stack || c.name, body), files: () => filesTab(s, c.stack, body, c.service), backup: () => backupTab(s, c.stack, body) })[ui.sel.tab](s, c, body);
     return top;
   }
 
@@ -617,9 +625,10 @@
       up && x ? act(`↻ ${t("containers.op.restart")}`, () => stackJob(s, name, "restart"), "", off) : null,
       up ? act(`■ ${t("box.stop_all")}`, () => powerAll(s, name, "stop"), "", off) : null,
       up && x?.web && x.address && (s.id === "local" || !x.address.includes("//127.0.0.1")) ? openLink(x.address) : null,
-      x && x.state !== "creating" ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null]), ...(x && x.state !== "creating" ? [tabs(["sum", "edit", ...(s.lost ? [] : ["files"]), ...(fixed(s) ? [] : ["backup"])])] : [])];
+      x && x.state !== "creating" ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null]), ...(x && x.state !== "creating" ? [tabs(["sum", "edit", ...(s.lost ? [] : ["files"]), ...(fixed(s) ? [] : ["backup"])])] : !x && ms.length && !fixed(s) ? [tabs(["sum", "import"])] : [])];
     if (!fresh) return top;
     if (ui.sel.tab === "edit" && x) { editTab(s, name, null, body); return top; }
+    if (ui.sel.tab === "import" && !x) { bringIn(s, { project: name }, name, body); return top; }
     if (ui.sel.tab === "files" && x) { filesTab(s, name, body, null); return top; }
     if (ui.sel.tab === "backup" && x) { backupTab(s, name, body); return top; }
     const [newer, line] = updateInfo(s, x, name, ms);
