@@ -1192,5 +1192,19 @@
  "backup.fetch_body": "Anyone who has the file can read it. Keep it somewhere encrypted and do not send it by chat or email. Who downloaded it is recorded.",
  "backup.no_upload": "Restoring from a downloaded file is not possible yet. It is for keeping a copy elsewhere.",
  "backup.my_password": "My admin password",
- "backup.fetching": "Download started ({size})"
+ "backup.fetching": "Download started ({size})",
+ "logs.period": "Period",
+ "logs.recent": "Last 300 lines",
+ "logs.m10": "Last 10 minutes",
+ "logs.h1": "Last hour",
+ "logs.d1": "Last 24 hours",
+ "logs.d7": "Last 7 days",
+ "logs.times": "Time",
+ "logs.copy": "Copy",
+ "logs.copied": "Copied {n} lines",
+ "logs.save": "Download",
+ "logs.save_help": "Saves the logs of the chosen period, up to the last 100,000 lines per container. Times are in UTC.",
+ "logs.skipped": "Some containers are not shown: {names}. They keep no logs, or there are more than 30.",
+ "logs.cut": "Cut off here. There may be more logs",
+ "logs.old_node": "This server runs an older DAC that cannot merge logs. Update DAC there or open containers one by one."
 }

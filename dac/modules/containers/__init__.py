@@ -1,7 +1,7 @@
 """첫 화면: 컨테이너 상자와 상세, 묶음의 시작·중지·삭제. 값은 중개 서비스가 검사한다."""
 from flask import Blueprint, render_template, request
 
-from dac.core import ops, sse
+from dac.core import logfile, ops, sse
 
 from . import service
 
@@ -57,6 +57,24 @@ def api_run(cid: str, op: str):
 def api_logs(cid: str):
     tail = request.args.get("tail", "200")
     return sse.stream("docker_container.logs", {"container": cid, "tail": int(tail) if tail.isdigit() else -1})
+
+
+# ---------------- 로그: 시각, 기간, 묶음 합쳐 보기, 내려받기 ----------------
+def _log_params(key: str, value: str) -> dict:
+    """숫자가 아닌 값은 중개 서비스가 거부하게 -1 로 보낸다."""
+    num = {k: int(v) if v.isdecimal() and len(v) < 10 else -1 for k in ("tail", "minutes") if (v := request.args.get(k)) is not None}
+    return {key: value, **({"tail": 5000} if "minutes" in num else {}), **num}
+
+
+@bp.get("/api/logs/<any(container,name):key>/<value>")
+def api_log(key: str, value: str):
+    return sse.stream("docker_log.read", _log_params(key, value))
+
+
+@bp.get("/api/logs/<any(container,name):key>/<value>/file")
+def api_log_file(key: str, value: str):
+    p = _log_params(key, value)
+    return logfile.response({k: v for k, v in p.items() if k != "tail"}, value[:64])
 
 
 @bp.post("/api/stacks/<any(start,stop,restart,remove,upgrade):op>")

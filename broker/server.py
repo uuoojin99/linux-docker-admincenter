@@ -82,7 +82,7 @@ class Journal:
 
 NODE_READONLY = "/etc/dac/node-readonly"
 NODE_INFO = "docker_node.info"
-READS = ("docker_container.logs", NODE_INFO)   # 이것과 조회(quiet)만 '보기만' 노드에서 받는다
+READS = ("docker_container.logs", "docker_log.read", NODE_INFO)   # 이것과 조회(quiet)만 '보기만' 노드에서 받는다
 
 
 def node_readonly(host):

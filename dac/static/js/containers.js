@@ -2,7 +2,7 @@
 // 첫 화면: 서버마다 컨테이너 상자를 늘어놓고, 누르면 오른쪽에서 상세를 연다. 4초마다 새로 읽는다.
 // 서버마다 따로 읽으므로 한 서버가 느리거나 끊겨도 나머지는 그대로다.
 (() => {
-  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox, historyBox, filesBox, importBox, access, on, store, titleCount } = window.DAC;
+  const { t, el, chip, fmt, fmtTime, button, pool, getJSON, send, showError, toast, form, confirmTyped, confirmSimple, secretBox, watchJob, chart, svg, pct, editor, backupBox, historyBox, filesBox, importBox, logBox, access, on, store, titleCount } = window.DAC;
   const $ = (id) => document.getElementById(id);
   const bar = $("bar"), area = $("servers"), panel = $("panel"), layout = panel.parentElement, band = $("fix");
   const EVERY = 4000, HIDDEN_EVERY = 30000, NO_LINK = ["bridge", "host", "none"], UP = ["running", "paused", "restarting"];
@@ -583,31 +583,9 @@
     if (seg.isConnected) nums.replaceChildren(seg, ...show);   // 그사이 다른 기간을 골랐으면 버린다
   }
 
-  function logTab(s, c, body) {
-    const pre = el("pre", { class: "logs", tabindex: "0", "aria-label": t("containers.logs") }), note = el("span", { class: "muted small", "aria-live": "polite" });
-    const q = el("input", { type: "search", placeholder: t("box.log_find"), "aria-label": t("box.log_find") }), follow = el("input", { type: "checkbox" });
-    follow.checked = true;
-    body.replaceChildren(el("div", { class: "bar" }, q, el("label", { class: "chk" }, follow, t("containers.logs_follow")), note), pre);
-    if (s.lost) { note.textContent = t("containers.logs_failed"); return; }
-    let lines = [], waiting = [];
-    const hit = (l) => l.line.toLowerCase().includes(q.value.toLowerCase());
-    const row = (l) => el("span", { class: l.stream === "stderr" ? "log-err" : "" }, l.line + "\n");
-    q.addEventListener("input", () => { pre.replaceChildren(...lines.filter(hit).map(row)); pre.scrollTop = pre.scrollHeight; });
-    const flush = () => {   // 로그가 쏟아져도 한 화면에 한 번만 그린다
-      const add = waiting; waiting = [];
-      lines = lines.concat(add).slice(-2000);
-      pre.append(...add.filter(hit).map(row));
-      while (pre.childNodes.length > 2000) pre.firstChild.remove();
-      if (follow.checked) pre.scrollTop = pre.scrollHeight;
-    };
-    const es = logs = new EventSource(u(`/api/containers/${c.id}/logs?tail=300`, s));
-    es.onopen = () => { lines = []; waiting = []; pre.replaceChildren(); note.textContent = t("containers.logs_live"); };
-    es.onmessage = (e) => {
-      const ev = JSON.parse(e.data);
-      if (ev.event === "line") { if (waiting.push(ev) === 1) requestAnimationFrame(flush); }
-      else if (["end", "closed", "error"].includes(ev.event)) { es.close(); note.textContent = ev.error || t("containers.logs_end"); }
-    };
-    es.onerror = () => { note.textContent = t(es.readyState === EventSource.CLOSED ? "containers.logs_failed" : "containers.logs_retry"); };
+  function logTab(s, c, body, name = null) {   // c 가 없으면 묶음 전체
+    logs = logBox(body, { path: c ? `/api/logs/container/${c.id}` : `/api/logs/name/${name}`, old: c ? `/api/containers/${c.id}/logs` : null, server: s.id, prefix: name ? `${name}-` : "" });
+    if (s.lost) logs.offline(); else logs.start();
   }
 
   // 서버를 옮겨 다녀도 보던 폴더에서 이어 본다
@@ -625,8 +603,9 @@
       up && x ? act(`↻ ${t("containers.op.restart")}`, () => stackJob(s, name, "restart"), "", off) : null,
       up ? act(`■ ${t("box.stop_all")}`, () => powerAll(s, name, "stop"), "", off) : null,
       up && x?.web && x.address && (s.id === "local" || !x.address.includes("//127.0.0.1")) ? openLink(x.address) : null,
-      x && x.state !== "creating" ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null]), ...(x && x.state !== "creating" ? [tabs(["sum", "edit", ...(s.lost ? [] : ["files"]), ...(fixed(s) ? [] : ["backup"])])] : !x && ms.length && !fixed(s) ? [tabs(["sum", "import"])] : [])];
+      x && x.state !== "creating" ? act(t("common.delete"), () => removeStack(s, x), "danger", off) : null]), ...(x && x.state !== "creating" ? [tabs(["sum", ...(ms.length ? ["logs"] : []), "edit", ...(s.lost ? [] : ["files"]), ...(fixed(s) ? [] : ["backup"])])] : !x && ms.length ? [tabs(["sum", "logs", ...(fixed(s) ? [] : ["import"])])] : [])];
     if (!fresh) return top;
+    if (ui.sel.tab === "logs" && ms.length) { logTab(s, null, body, name); return top; }
     if (ui.sel.tab === "edit" && x) { editTab(s, name, null, body); return top; }
     if (ui.sel.tab === "import" && !x) { bringIn(s, { project: name }, name, body); return top; }
     if (ui.sel.tab === "files" && x) { filesTab(s, name, body, null); return top; }

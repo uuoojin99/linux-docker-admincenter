@@ -94,6 +94,8 @@ class FakeDocker:
                 with fake.lock:
                     fake.log_streams_open += 1
                 try:
+                    if "_tlog" in c:   # 시각이 있는 로그: [(나노초, 1|2, 줄)]. 시험이 도중에 더할 수 있다
+                        return self._timed(c, dict(urllib.parse.parse_qsl(self.path.partition("?")[2])))
                     if "_log" in c:   # 시험이 정한 로그
                         self.wfile.write(b"".join(x.encode() + b"\n" if tty else frame(2, x.encode() + b"\n") for x in c["_log"]))
                     elif tty:
@@ -118,6 +120,29 @@ class FakeDocker:
                     with fake.lock:
                         fake.log_streams_open -= 1
                         fake.log_streams_closed += 1
+
+            def _timed(self, c, q):
+                sec, _, nano = q.get("since", "0").partition(".")
+                since = int(sec) * 10 ** 9 + int(nano or 0)
+                rows = [r for r in list(c["_tlog"]) if r[0] >= since]
+                sent = rows if q["tail"] == "all" else rows[len(rows) - min(len(rows), int(q["tail"])):]
+                seen = len(c["_tlog"])
+                while True:
+                    for ns, kind, text in sent:
+                        at = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ns // 10 ** 9)) + f".{ns % 10 ** 9:09d}Z " if q.get("timestamps") == "1" else ""
+                        self.wfile.write(frame(kind, (at + text + "\n").encode()))
+                    self.wfile.flush()
+                    if q["follow"] == "0" or c["State"]["Status"] != "running":
+                        return
+                    time.sleep(.02)
+                    self.connection.settimeout(.001)   # 상대가 끊었으면 그만둔다
+                    try:
+                        if self.connection.recv(1) == b"":
+                            return
+                    except TimeoutError:
+                        pass
+                    self.connection.settimeout(None)
+                    sent, seen = c["_tlog"][seen:], len(c["_tlog"])
 
             def _extra(self, method, p, query):
                 """하위 클래스의 handle() 이 (코드, 내용) 을 돌려주면 그것으로 답한다. 내용이 bytes 면 그대로 보낸다."""

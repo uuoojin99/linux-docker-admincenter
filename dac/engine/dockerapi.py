@@ -67,9 +67,10 @@ class UnixHTTPConnection(http.client.HTTPConnection):
 class Stream:
     """끝없는 응답 스트림. close() 는 다른 스레드에서 불러도 읽기를 깨운다."""
 
-    def __init__(self, conn, resp):
+    def __init__(self, conn, resp, sock=None):
         self.conn = conn
         self.resp = resp
+        self.sock = sock or conn.sock   # 응답이 Connection: close 면 conn.sock 은 이미 없다
         self.closed = False
 
     def read1(self, n=65536):
@@ -80,8 +81,8 @@ class Stream:
             return
         self.closed = True
         try:
-            self.conn.sock.shutdown(socket.SHUT_RDWR)
-        except (OSError, AttributeError):   # 응답이 Connection: close 면 sock 이 이미 없다
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except (OSError, AttributeError):
             pass
         try:
             self.conn.close()
@@ -245,19 +246,25 @@ class Docker:
         return self.request("GET", f"/containers/{urllib.parse.quote(ref, safe='')}/json")
 
     # ---------- 로그 ----------
-    def logs_stream(self, ref, *, tail=100, follow=True, timeout=None):
+    def logs_stream(self, ref, *, tail=100, follow=True, timeout=None, since=None, times=False):
+        """since: 나노초. 그 시각도 포함한다. times: 줄 앞에 시각을 붙인다."""
         info = self.inspect(ref)
         tty = bool((info.get("Config") or {}).get("Tty"))
         conn = self._conn(timeout=timeout)
         q = {"stdout": "1", "stderr": "1", "follow": "1" if follow else "0", "tail": str(tail)}
+        if since is not None:
+            q["since"] = f"{since // 10 ** 9}.{since % 10 ** 9:09d}"
+        if times:
+            q["timestamps"] = "1"
         conn.request("GET", self._path(f"/containers/{urllib.parse.quote(ref, safe='')}/logs", q),
                      headers={"Host": "docker"})
+        sock = conn.sock
         resp = conn.getresponse()
         if resp.status >= 400:
             raw = resp.read()
             conn.close()
             raise DockerError(resp.status, _message(raw))
-        return Stream(conn, resp), tty
+        return Stream(conn, resp, sock), tty
 
     @staticmethod
     def iter_log_lines(stream, tty):
