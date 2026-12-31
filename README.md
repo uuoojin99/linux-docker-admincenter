@@ -181,6 +181,7 @@ Python 표준 라이브러리와 Flask, waitress, 순수 JavaScript·CSS만 씁�
 sudo apt install python3-flask python3-waitress
 sh tests/run_all.sh                             # 자동 시험. 실제 시스템을 바꾸지 않음
 sudo python3 tests/real/verify_editor.py        # 실제 도커에서 편집과 되돌리기 확인
+sudo python3 tests/real/verify_update.py        # 실제 도커에서 업데이트와 되돌리기, 이미지 유지 확인
 sudo python3 tests/real/verify_security.py      # 실제 도커 확인. dacverify- 이름으로 만들고 지움
 ```
 
