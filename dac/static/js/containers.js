@@ -186,7 +186,7 @@
     const b = fixed(s) || !all.length ? null : button(t(up ? "box.stop_all" : "box.start_all"), () => powerAll(s, name, op));
     if (b && all.some((c) => s.busy.has(c.name))) b.disabled = true;
     const g = el("div", { class: "grp", role: "group", "aria-label": t("box.group", { name }) }, el("div", { class: "grp-h" }, el("span", { class: "grp-t" }, fold, title), b), f || !cs.length ? null : el("div", { class: "cards" }, cs.map((c) => box(s, c))));
-    g.style.flex = `${Math.max(1, cs.length)} 1 ${Math.max(1, cs.length) * 270 + 16}px`;   // 작은 묶음은 나란히, 혼자면 한 줄을 모두 쓴다
+    g.style.setProperty("--n", Math.max(1, cs.length));   // 폭은 안에 있는 상자 수만큼 (style.css 의 .grp)
     return g;
   }
   const gauge = (label, text, value, max) => el("span", { class: "gauge" }, `${label} `, el("b", { class: "n" }, text), value == null || !max ? null : meter(value, max));

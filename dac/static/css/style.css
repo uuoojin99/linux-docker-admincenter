@@ -281,13 +281,14 @@ h2[tabindex]:focus { outline: none; }
 .wires path { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .6; }
 .wires path.hot { stroke: var(--accent); stroke-width: 2.5; opacity: 1; }
 .grps { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
-.grp { border: 1px solid var(--border); border-radius: 14px; background: var(--group); padding: 10px 14px 16px; min-width: 0; max-width: 100%; }
+.grp { --n: 1; border: 1px solid var(--border); border-radius: 14px; background: var(--group); padding: 10px 14px 16px; min-width: 0; max-width: 100%; flex: none; width: calc(var(--n) * 278px + 16px); }   /* 상자 264 + 사이 14. 안쪽 여백과 테두리 30 - 마지막 사이 14 = 16 */
+@supports (width: round(down, 1px, 1px)) { .grp { width: min(var(--n) * 278px + 16px, max(294px, round(down, 100% - 16px, 278px) + 16px)); } }   /* 한 줄에 다 안 들어가면 들어가는 칸 수에 맞춘다 */
 .grp-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 34px; margin-bottom: 8px; } .grp-h > .btn { margin: 0; }
 .grp-t { display: flex; align-items: center; min-width: 0; }
 .fold, .grp-n { border: 0; background: none; color: var(--fg); font: inherit; padding: 2px 4px; min-height: 28px; min-width: 24px; cursor: pointer; }
 .grp-n { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-weight: 700; font-size: 15px; text-align: left; overflow-wrap: anywhere; } .grp-n:hover { text-decoration: underline; }
 .cnt { background: var(--card); border: 1px solid var(--border); border-radius: 99px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px 14px; } .loose { padding: 0 15px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(0, min(100%, 264px))); gap: 16px 14px; } .loose { padding: 0 15px; }
 
 /* 상자: 줄마다 높이가 같아 옆 상자와 나란히 맞는다 */
 .box { position: relative; z-index: 2; display: grid; grid-template: auto auto minmax(64px, 1fr) 46px / minmax(0, 1fr); min-width: 0; font-size: 13px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); transition: border-color .12s, box-shadow .12s; }
@@ -364,7 +365,7 @@ h2[tabindex]:focus { outline: none; }
 @media (max-width: 768px) {
   .topbar { flex-wrap: wrap; padding: 8px 12px 0; } .mainnav { order: 5; width: 100%; margin: 0; } .mainnav a { flex: 1; justify-content: center; padding: 8px 0; }
   main { padding: 12px; } .bar input[type=search] { width: 100%; font-size: 16px; } .lines-t { display: none; } .bar > .primary { flex: 1; text-align: center; min-height: 40px; }
-  .wires { display: none; } .grps, .cards { gap: 12px; } .grp { flex-basis: 100% !important; padding: 8px 10px 12px; } .loose { padding: 0 11px; } .c-acts { opacity: 1; } .c-act { width: 40px; height: 40px; }
+  .wires { display: none; } .grps, .cards { gap: 12px; } .grp { width: 100%; padding: 8px 10px 12px; } .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); } .loose { padding: 0 11px; } .c-acts { opacity: 1; } .c-act { width: 40px; height: 40px; }
   .fix-a .btn { min-height: 40px !important; } .gauges { gap: 4px 16px; } .gauge .meter { width: 56px; }
   .ed { grid-template-columns: minmax(0, 1fr); } .ed-yaml { position: static; } .code { max-height: 340px; } .ed-form :is(input, select) { font-size: 16px; }
   .open #panel { inset: 0; width: 100%; height: 100%; border: 0; }
