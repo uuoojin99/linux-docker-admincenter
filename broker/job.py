@@ -52,7 +52,7 @@ class Runner:
             jobkinds.validate(kind, params)
             s.update(jid, state="running", started=time.time())
             progress = engine_jobs.Progress(lambda step: s.update(jid, step=step), lambda line: s.add_log(jid, line),
-                                            lambda n: s.update(jid, percent=n))
+                                            lambda n: s.update(jid, percent=n), job.get("user"))
             result = jobkinds.JOBS[kind](self.host, params, progress)
         except JobError as e:
             code, detail = e.code, e.detail

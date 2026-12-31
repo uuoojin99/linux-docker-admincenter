@@ -7,7 +7,7 @@
 import re
 import time
 
-from . import hostinfo, metrics, problems, security, stack_jobs as sj
+from . import hostinfo, metrics, problems, security, stack_jobs as sj, updates
 from .container_actions import PROJECT
 from .params import ActionError, only
 
@@ -17,7 +17,7 @@ LOW_MEMORY = 200 * 1024 * 1024
 HISTORY = 240    # 초. 상자의 작은 그래프
 
 
-def _box(c, fact, seen, since):
+def _box(c, fact, seen, since, update):
     """문제의 화면 문구는 problem.<코드> 와 problem.<코드>.body. since: {(코드, 이름): 알림이 시작된 때}"""
     labels, ports = c.get("Labels") or {}, c.get("Ports") or []
     opened = sorted({(p["PublicPort"], p.get("PrivatePort"), p.get("Type"), security.scope(p.get("IP"))) for p in ports if p.get("PublicPort")}, key=str)
@@ -26,7 +26,7 @@ def _box(c, fact, seen, since):
     name, code = problems.name_of(c), problems.judge(c, fact, seen)
     problem = {"code": code, "level": problems.level(code), "since": since.get((code, name))} if code else None
     return {"id": c["Id"][:12], "name": name, "stack": labels.get(PROJECT), "service": labels.get("com.docker.compose.service"),
-            "image": (c.get("Image") or "").split("@")[0], "state": c.get("State"), "health": problems.health(c), "since": fact["since"], "exit": fact["exit"], "limit": fact["limit"],
+            "image": (fact["image"] or c.get("Image") or "").split("@")[0], "update": update, "state": c.get("State"), "health": problems.health(c), "since": fact["since"], "exit": fact["exit"], "limit": fact["limit"],
             "tier": tier, "networks": sorted((c.get("NetworkSettings") or {}).get("Networks") or {}),
             "ports": [dict(zip(("public", "private", "proto", "scope"), o)) for o in opened],
             "volumes": sorted({m["Name"] for m in c.get("Mounts") or [] if m.get("Type") == "volume" and m.get("Name")}),
@@ -64,15 +64,15 @@ def overview(ctx, p):
     shown = problems.shown(rows)
     facts = problems.facts(ctx.host, ctx.docker, shown)
     now, past, seen, since = _numbers(ctx)
-    boxes = []
+    boxes, state, built = [], updates.load(ctx.host), {}
     for c in shown:
         if c["Id"] in facts:
-            b = _box(c, facts[c["Id"]], seen, since)
+            b = _box(c, facts[c["Id"]], seen, since, updates.newer(ctx.host, ctx.docker, c, facts[c["Id"]]["image"], state, built))
             cpu, mem, _disk = now.get(b["name"], (None,) * 3) if b["state"] == "running" else (None,) * 3
             boxes.append({**b, "cpu": cpu, "mem": mem, "history": past.get(b["name"], []) if b["state"] == "running" else []})
     host = _host(ctx, now)
     stacks = [{**s, "problem": code, "backup": late} for s, code, late in problems.stacks(ctx.host, rows, host["lan_ip"], time.time())]
-    return {"data": {"containers": boxes, "hidden": len(rows) - len(shown), "stacks": stacks, "host": host}, "commands": ["docker ps -a"]}
+    return {"data": {"containers": boxes, "hidden": len(rows) - len(shown), "stacks": stacks, "host": host, "updates": updates.brief(state)}, "commands": ["docker ps -a"]}
 
 
 ACTIONS = {"docker_container.overview": ("call", overview, (), True)}

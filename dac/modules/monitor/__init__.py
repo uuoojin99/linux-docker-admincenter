@@ -26,6 +26,17 @@ def api_count():
     return ops.done(ops.query("docker_alert.count"))
 
 
+@bp.get("/api/updates")
+def api_updates():
+    return ops.done(ops.query("docker_image.update_status"))
+
+
+@bp.post("/api/updates")
+def api_updates_save():
+    """새 버전을 하루 한 번 확인할지"""
+    return ops.done(ops.perform("docker_image.update_check", ops.json_body()))
+
+
 @bp.post("/api/alerts/ack")
 def api_ack():
     return ops.done(ops.perform("docker_alert.ack", ops.json_body()))

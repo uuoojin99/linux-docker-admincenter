@@ -23,7 +23,7 @@ import sys
 import threading
 from datetime import datetime
 
-from dac.engine import actions, metrics
+from dac.engine import actions, metrics, updates
 from dac.engine.dockerapi import Docker, DockerError, DockerUnavailable
 from dac.engine.hostinfo import Host
 from dac.engine.jobs import Store
@@ -297,6 +297,7 @@ def main(argv=None):
         metrics.Collector(srv.host, Docker(a.docker_sock), metrics.Store(a.metrics_db)).start()
     except (OSError, sqlite3.Error) as e:
         print(f"dac-broker: 지표를 모으지 않습니다: {e}", file=sys.stderr, flush=True)
+    updates.Checker(srv.host, Docker(a.docker_sock)).start()
     try:
         srv.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:

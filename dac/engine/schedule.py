@@ -134,7 +134,7 @@ def _one(host, p, name, s, st, slot):
             shutil.rmtree(sb._dir(host, name, b["id"]))
         if was:
             p.step("up")
-            sj._up(host, p, name)
+            sj.up_same(host, p, name)
         code = detail = None
     except (JobError, DockerError) as e:
         code, detail = (e.code, e.detail) if isinstance(e, JobError) else ("docker_error", e.message)

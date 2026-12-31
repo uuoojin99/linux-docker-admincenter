@@ -66,11 +66,25 @@ class Overview(StackBase):
         c = self.by()
         self.assertEqual((c["crash"]["exit"], c["priv"]["restricted"], c["fine"]["restricted"]), (1, True, False))
 
+    def test_who_can_connect(self):
+        """화면의 '누가 접속할 수 있나요?'가 쓰는 범위. 모르는 주소는 가장 넓게 본다."""
+        port = lambda ip, n: {"IP": ip, "PublicPort": n, "PrivatePort": 80, "Type": "tcp"}   # noqa: E731
+        ips = {1001: ("0.0.0.0", "internet"), 1002: ("::", "internet"), 1003: ("8.8.8.8", "internet"), 1004: ("2001:4860::1", "internet"), 1005: ("weird", "internet"), 1006: (None, "internet"),
+               1007: ("192.168.0.10", "lan"), 1008: ("10.1.2.3", "lan"), 1009: ("fd00::1", "lan"), 1010: ("127.0.0.1", "local"), 1011: ("::1", "local")}
+        self.add("many", ports=[*(port(ip, n) for n, (ip, _s) in ips.items()), {"PrivatePort": 9000, "Type": "tcp"}])   # 여러 개를 함께 연 것
+        self.add("closed", ports=[{"PrivatePort": 9000, "Type": "tcp"}])
+        self.add("off", status="exited", text="Exited (0) 1 hour ago")
+        self.add("host", ["host"])
+        c = self.by()
+        self.assertEqual({p["public"]: p["scope"] for p in c["many"]["ports"]}, {n: s for n, (_ip, s) in ips.items()})
+        self.assertEqual((c["closed"]["ports"], c["off"]["ports"], c["off"]["state"], c["host"]["networks"]), ([], [], "exited", ["host"]))
+
     def test_box_fields(self):
         self.add("shop-db-1", ["shop_db"], {sj.PROJECT: "shop", "dac.tier": "db"}, mounts=[{"Type": "volume", "Name": "shop_data", "Destination": "/d"}, {"Type": "bind", "Source": "/x"}], host={"Memory": 512 * 2 ** 20})
         self.add("web", ports=[{"IP": "127.0.0.1", "PublicPort": 8080, "PrivatePort": 80, "Type": "tcp"}, {"IP": "::1", "PublicPort": 8080, "PrivatePort": 80, "Type": "tcp"}])
         self.add("worker", labels={"dac.tier": "<script>"})
         c = self.by()
+        self.assertEqual((c["web"]["update"], self.get()["updates"]), (None, {"enabled": True, "checked": None}))   # 아직 묻지 않았다
         self.assertEqual((c["shop-db-1"]["tier"], c["shop-db-1"]["stack"], c["shop-db-1"]["volumes"], c["shop-db-1"]["limit"], c["shop-db-1"]["networks"]), ("db", "shop", ["shop_data"], 512 * 2 ** 20, ["shop_db"]))
         self.assertEqual(c["web"]["ports"], [{"public": 8080, "private": 80, "proto": "tcp", "scope": "local"}])   # IPv4 와 IPv6 는 하나로
         self.assertEqual((c["web"]["tier"], c["worker"]["tier"]), ("web", "app"))

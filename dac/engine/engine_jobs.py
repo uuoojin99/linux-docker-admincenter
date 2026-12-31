@@ -17,10 +17,11 @@ RECOMMENDED = {"live_restore": True, "log_max_size": "10m", "log_max_file": 3}
 
 
 class Progress:
-    def __init__(self, step, log, percent=lambda n: None):
+    def __init__(self, step, log, percent=lambda n: None, who=None):
         self.step = step
         self.log = log
         self.percent = percent
+        self.who = who   # 요청한 관리자. 변경 이력에 남긴다
 
 
 # ---------------- 값 검사 (중개 서비스와 실행기가 각각 부른다) ----------------

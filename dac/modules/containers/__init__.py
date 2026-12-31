@@ -59,7 +59,7 @@ def api_logs(cid: str):
     return sse.stream("docker_container.logs", {"container": cid, "tail": int(tail) if tail.isdigit() else -1})
 
 
-@bp.post("/api/stacks/<any(start,stop,restart,remove):op>")
+@bp.post("/api/stacks/<any(start,stop,restart,remove,upgrade):op>")
 def api_stack(op: str):
     body = ops.json_body()
     action = f"docker_stack.{op}"
@@ -92,6 +92,12 @@ def api_save():
 def api_source(name: str):
     """편집기가 여는 글. 비밀값은 *** 로 가려져 온다."""
     return ops.done(ops.query("docker_stack.source", {"name": name}))
+
+
+@bp.get("/api/stacks/<name>/history")
+def api_history(name: str):
+    """변경 이력: 누가, 언제, 바뀐 줄, 결과. 비밀값은 *** 로 가려져 온다."""
+    return ops.done(ops.query("docker_stack.history", {"name": name}))
 
 
 @bp.get("/api/stacks/<name>/versions/<vid>")

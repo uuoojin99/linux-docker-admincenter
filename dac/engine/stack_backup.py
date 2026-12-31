@@ -1,7 +1,7 @@
 """묶음 백업·복원 (root 실행기). 표준 라이브러리만 사용.
 
   /var/lib/dac-broker/backups/<이름>/<id>/   root 전용
-      info.json          시각, 이유, 파일마다 sha256
+      info.json          시각, 이유, 쓰던 이미지의 ID, 파일마다 sha256
       meta.json, compose.json, files.tar.gz (서비스 파일과 비밀번호), vol-<이름>.tar.gz (저장 데이터)
 
 데이터가 바뀌는 중에 복사하면 깨질 수 있어 잠시 멈추고 복사한다. 고치기와 복원은 항상 지금 상태를 먼저 백업하고,
@@ -132,7 +132,7 @@ def snapshot(host, p, name, reason):
         for f in sums:
             os.chmod(os.path.join(tmp, f), 0o600)
         _write(os.path.join(tmp, "info.json"), json.dumps({"id": bid, "name": name, "created": time.time(), "reason": reason, "template": meta["template"],
-                                                           "bytes": size, "volumes": sorted(vols), "sums": sums}), 0o600)
+                                                           "bytes": size, "volumes": sorted(vols), "sums": sums, "images": sj.images_wanted(host, name)}), 0o600)
         os.rename(tmp, _dir(host, name, bid))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -193,8 +193,11 @@ def _put_back(host, p, name, info):
     sj._save_meta(host, meta, status="creating")
     cfg = sj.readdress(host, meta, cfg)
     sj.save(host, name, cfg, meta["exposure"])   # 백업한 뒤에 정책이 엄격해졌을 수 있으므로 다시 검사한다
+    images = info.get("images") or {}   # 데이터를 쓰던 그 이미지. 그사이 지웠으면 같은 태그의 지금 것을 쓴다
+    sj._retag(host, images)
+    now = sj.image_ids(host, images)
     sj._compose(host, p, name, ["pull", "--ignore-buildable", "--policy", "missing"], "pull_failed")
-    if any("build" in x for x in cfg["services"].values()):
+    if any("build" in x and now.get(sj.ref_of(name, n, x), 0) != images.get(sj.ref_of(name, n, x)) for n, x in cfg["services"].items()):
         p.step("build")
         sj._compose(host, p, name, ["build"], "build_failed")
     sj._compose(host, p, name, ["create", "--no-build"], "up_failed", 600)   # 볼륨을 만든다. 아직 시작하지 않는다
@@ -243,7 +246,7 @@ def undoable(host, p, name, reason, code):
 def _again(host, p, name):
     """멈추기만 하고 실패했으면 다시 켠다."""
     with contextlib.suppress(JobError):
-        sj._up(host, p, name)
+        sj.up_same(host, p, name)
 
 
 def take(host, p, name, reason, was):
@@ -266,7 +269,7 @@ def create(host, params, p):
     bid = take(host, p, name, "manual", was)
     if was:
         p.step("up")
-        sj._up(host, p, name)
+        sj.up_same(host, p, name)
     return {"name": name, "id": bid}
 
 

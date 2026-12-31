@@ -106,6 +106,9 @@ def image_remove(ctx, p):
     ref = _ref(p)
     if p.get("confirm") != ref:
         raise ActionError("invalid_param", "confirm")
+    from .stack_update import held   # stack_jobs 를 거쳐 서로 부른다
+    if held(ctx, _get(ctx, ref)["Id"]):
+        raise ActionError("image_in_use", "docker_stack.upgrade")
     try:
         ctx.docker.image_delete(ref)
     except DockerError as e:

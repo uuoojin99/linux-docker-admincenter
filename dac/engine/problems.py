@@ -72,7 +72,7 @@ def fact(c):
     st, hc = c.get("State") or {}, c.get("HostConfig") or {}
     ended = st.get("Status") in ("exited", "dead")
     return {"limit": hc.get("Memory") or None, "since": st.get("FinishedAt") if ended else st.get("StartedAt"),
-            "exit": st.get("ExitCode") if ended else None, "oom": ended and bool(st.get("OOMKilled")),
+            "image": (c.get("Config") or {}).get("Image"), "exit": st.get("ExitCode") if ended else None, "oom": ended and bool(st.get("OOMKilled")),
             "risks": sorted({v["code"] for v in policy.check_container(c)})}
 
 

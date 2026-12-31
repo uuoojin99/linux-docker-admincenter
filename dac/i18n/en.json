@@ -980,5 +980,7 @@
  "box.open_port": "Open in a new tab: {url}",
  "box.stop_one_title": "Stop {name}",
  "box.stop_one_body": "The container stops and cannot be reached until you start it again. Its saved data stays.",
- "ed.often": "Common images"
+ "ed.often": "Common images",
+ "job.error.nothing_to_update": "There is no image to update. The images are built here or pinned to an exact version.",
+ "job.kind.docker_stack.upgrade": "Update stack"
 }

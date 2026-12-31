@@ -980,5 +980,7 @@
  "box.open_port": "새 탭에서 열기: {url}",
  "box.stop_one_title": "{name} 중지",
  "box.stop_one_body": "컨테이너가 멈추고, 다시 시작할 때까지 접속할 수 없습니다. 저장 데이터는 남습니다.",
- "ed.often": "자주 쓰는 이미지"
+ "ed.often": "자주 쓰는 이미지",
+ "job.error.nothing_to_update": "업데이트할 이미지가 없습니다. 직접 빌드하거나 버전을 고정한 이미지입니다.",
+ "job.kind.docker_stack.upgrade": "묶음 업데이트"
 }

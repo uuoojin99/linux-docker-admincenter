@@ -70,6 +70,24 @@ class Deny(Base):
         r = self.get("/api/containers/job/trouble")
         self.assertEqual((r.status_code, r.get_json()["data"]["line"]), (200, "Error: login failed password=***"))
 
+    def test_updates_and_history(self):
+        for c, code in ((self.app.test_client(), 401),):
+            for p in ("/api/updates", "/api/stacks/shop/history"):
+                self.assertEqual(self.get(p, c).status_code, code)
+        for path, body in (("/api/stacks/upgrade", {"name": "shop"}), ("/api/updates", {"enabled": False})):
+            self.assertEqual(self.send("POST", path, body, csrf=False).status_code, 400)
+        self.assertEqual(self.get("/api/updates").get_json()["data"], {"enabled": True, "checked": None, "images": 0, "failed": 0})
+        for bad in ({}, {"enabled": "no"}, {"enabled": False, "x": 1}):
+            self.assertEqual(self.send("POST", "/api/updates", bad).status_code, 400)
+        self.assertEqual(self.send("POST", "/api/updates", {"enabled": False}).status_code, 200)
+        self.assertEqual((self.log()[-1]["action"], self.log()[-1]["params"], self.log()[-1]["user"]), ("docker_image.update_check", {"enabled": False}, "admin"))
+        self.assertFalse(self.get("/api/updates").get_json()["data"]["enabled"])
+        self.assertEqual((self.get("/api/stacks/nope/history").status_code, self.get("/api/stacks/..%2Fx/history").status_code), (404, 404))
+        self.assertEqual(self.send("POST", "/api/stacks/upgrade", {"name": "../x"}).status_code, 400)
+        r = self.send("POST", "/api/stacks/upgrade", {"name": "shop"})
+        self.assertEqual((r.status_code, r.get_json()["data"]["kind"]), (200, "docker_stack.upgrade"))
+        self.assertEqual((self.log()[-1]["action"], self.log()[-1]["target"]), ("docker_stack.upgrade", "shop"))
+
     def test_env_values_not_in_audit(self):
         r = self.send("POST", "/api/compose", {"name": "app", "text": f"services: {{a: {{image: x, environment: {{PW: {SECRET}}}}}}}", "exposure": "local", "create": True, "secrets": {"a": {"PW": SECRET}}, "version": None, "backup": False})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))

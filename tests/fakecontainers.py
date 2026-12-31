@@ -39,6 +39,26 @@ class StatefulDocker(FakeDocker):
         self.registry[ref] = digest
         return iid
 
+    def release(self, ref, n):
+        """저장소에 같은 태그의 새 이미지가 올라왔다. 아직 받지 않았다."""
+        self.registry[ref] = "sha256:" + cid(f"digest{ref}{n}")
+
+    def pull(self, ref):
+        """저장소의 것을 받아 이름표를 옮긴다. 이미 있으면 그대로다."""
+        digest = self.registry.get(ref) or "sha256:" + "1" * 64
+        iid = "sha256:" + (cid("img" + ref) if digest == "sha256:" + "1" * 64 else cid("img" + ref + digest))
+        for i in self.images.values():
+            if ref in i["RepoTags"]:
+                i["RepoTags"].remove(ref)
+        self.images.setdefault(iid, {"Id": iid, "RepoTags": [], "RepoDigests": [f"{ref.rsplit(':', 1)[0]}@{digest}"], "Size": 1000, "Created": 1})["RepoTags"].append(ref)
+        self.registry[ref] = digest
+        return iid
+
+    def shown_image(self, c):
+        """이름표가 다른 이미지로 옮겨 갔으면 docker ps 는 이름 대신 ID 를 보인다."""
+        ref = c["Config"]["Image"]
+        return c["Image"] if any(ref in i["RepoTags"] and i["Id"] != c["Image"] for i in self.images.values()) else ref
+
     def add(self, name, status="running", image="nginx:1.27", host=None, labels=None, mounts=None, ports=None):
         c = {"Id": cid(name), "Name": "/" + name, "Created": "2026-01-01T00:00:00Z", "Path": "/entry", "Args": ["--password=" + SECRET],
              "Image": "sha256:" + cid("img" + image),
@@ -105,7 +125,7 @@ class StatefulDocker(FakeDocker):
 
     def handle(self, method, path, query, body):
         if path == "/containers/json":
-            return 200, [{"Id": c["Id"], "Names": [c["Name"]], "Image": c["Config"]["Image"], "ImageID": c["Image"], "Created": 1,
+            return 200, [{"Id": c["Id"], "Names": [c["Name"]], "Image": self.shown_image(c), "ImageID": c["Image"], "Created": 1,
                           "State": c["State"]["Status"], "Status": c.get("_status", "Up"), "Labels": c["Config"]["Labels"],
                           "Ports": c["_ports"], "Mounts": c["Mounts"], "HostConfig": {"NetworkMode": c["HostConfig"].get("NetworkMode")}, "NetworkSettings": c["NetworkSettings"]} for c in self.containers.values()]
         if path == "/containers/create":
@@ -175,7 +195,11 @@ class StatefulDocker(FakeDocker):
         if m.group(2) == "history":
             return 200, [{"CreatedBy": f"ENV TOKEN={SECRET}", "Size": 5, "Created": 1}]
         if m.group(2) == "tag":
-            img["RepoTags"].append(f"{query['repo']}:{query['tag']}")
+            tag = f"{query['repo']}:{query['tag']}"
+            for i in self.images.values():   # 이름표는 한 이미지에만 붙는다
+                if i is not img and tag in i["RepoTags"]:
+                    i["RepoTags"].remove(tag)
+            img["RepoTags"].append(tag)
             return 201, None
         if any(c["Image"] == img["Id"] for c in self.containers.values()):
             return 409, {"message": "conflict: image is being used"}

@@ -8,6 +8,7 @@
 그런 묶음의 compose.yaml 은 BIND_IP, PORT, DOMAIN 을 환경변수로 받고, 비밀번호는 <이름>/secrets/ (root 전용 폴더) 의 파일에 있다.
 """
 import contextlib
+import difflib
 import ipaddress
 import json
 import os
@@ -335,6 +336,62 @@ def _up(host, p, name, only_these=None):
     _compose(host, p, name, ["up", "-d", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "300", *(only_these or [])], "up_failed", 600)
 
 
+# ---------------- 이미지 유지. 새 이미지로 바꾸는 것은 업데이트(stack_update.py)와 편집에서 이미지를 바꿀 때뿐이다 ----------------
+IMAGE_LABEL = "com.docker.compose.image"
+
+
+def ref_of(name, service, s):
+    return s.get("image") or f"{name}-{service}:latest"
+
+
+def images_used(host, name):
+    """{서비스: 지금 컨테이너가 쓰는 이미지 ID}. 멈춘 것도 본다. compose 가 비교하는 라벨이 있으면 그 값"""
+    return {n: (cs[0].get("Labels") or {}).get(IMAGE_LABEL) or cs[0].get("ImageID") for n, cs in _members(host, name).items() if n}
+
+
+def image_ids(host, refs):
+    """{이미지 이름: 지금 그 이름표가 붙은 이미지 ID}. 없는 것은 뺀다."""
+    out = {}
+    for ref in set(refs):
+        try:
+            out[ref] = host.docker.image(ref)["Id"]
+        except DockerError as e:
+            if e.status != 404:
+                raise JobError("docker_error", e.message) from None
+    return out
+
+
+def images_wanted(host, name):
+    """{이미지 이름: 이 묶음이 쓰는 이미지 ID}. digest 로 고정한 것은 옮겨 갈 수 없어 뺀다."""
+    used, out = images_used(host, name), {}
+    for n, s in (load_cfg(host, name) or {"services": {}})["services"].items():
+        if "@" not in ref_of(name, n, s) and used.get(n):
+            out.setdefault(ref_of(name, n, s), used[n])
+    return out
+
+
+@contextlib.contextmanager
+def _pinned(host, want):
+    """compose 가 지금 이미지를 그대로 쓰게 이름표를 잠시 돌려놓는다. 끝나면 받아 둔 새 이미지에 다시 붙인다."""
+    now = image_ids(host, want)
+    change = {ref: i for ref, i in want.items() if now.get(ref) != i}
+    _retag(host, change)
+    try:
+        yield
+    finally:
+        _retag(host, {ref: now[ref] for ref in change if ref in now})
+
+
+def up_same(host, p, name, moved=False):
+    """이미지를 바꾸지 않고 켠다. moved: 여는 주소가 바뀌어 컨테이너를 다시 만들어야 한다"""
+    used, services = images_used(host, name), load_cfg(host, name)["services"]
+    with _pinned(host, images_wanted(host, name)):
+        tags = image_ids(host, [ref_of(name, n, s) for n, s in services.items()])
+        # 한 태그의 서로 다른 이미지를 쓰거나 이전 이미지를 지운 묶음은 이름표로 지킬 수 없다. 있는 컨테이너를 그대로 켠다
+        same = all(n not in used or used[n] == tags.get(ref_of(name, n, s)) for n, s in services.items())
+        _up(host, p, name, None if same or moved else ["--no-recreate"])
+
+
 def _log_services(host, p, name):
     _compose(host, p, name, ["logs", "--no-color", "--tail", "40"], None, 60)
 
@@ -344,12 +401,13 @@ def start(host, params, p):
     if meta["status"] != "ready":
         raise JobError("stack_not_ready")
     cfg = load_cfg(host, meta["name"])
-    if moved(meta, cfg, server_lan_ip(host)):
+    new_address = moved(meta, cfg, server_lan_ip(host))
+    if new_address:
         p.step("check")
         save(host, meta["name"], readdress(host, meta, cfg), meta["exposure"])
         _save_meta(host, meta)
     p.step("up")
-    _up(host, p, meta["name"])
+    up_same(host, p, meta["name"], new_address)
     return {"name": meta["name"]}
 
 
@@ -446,7 +504,15 @@ def compose(host, params, p):
     _label(cfg)
     if editing:
         _write_compose(path, old)
-        result = _edit(host, p, meta, new, cfg, body, old, params["backup"])
+        diff = {"lines": diff_lines(old, body, meta, saved, cfg, hidden), "secrets": secrets_changed(saved, cfg, hidden)}
+        try:
+            result = _edit(host, p, meta, new, cfg, body, old, params["backup"])
+        except JobError as e:
+            if e.code in ("update_undone", "undo_failed"):
+                note(host, name, p.who, "edit", e.code, **diff)
+            raise
+        if saved != cfg or body != old:
+            keep_version(host, meta, old, saved, by=p.who, result=result, **diff)
     else:
         _save_meta(host, new, status="creating")
         with _cleanup(host, p, new):
@@ -506,7 +572,7 @@ def _members(host, name):
 
 
 def _edit(host, p, meta, new, cfg, body, old_text, backup):
-    """이미 있는 묶음에 적용한다. 되돌릴 수 있게 이전 설정을 남긴다. 적용한 방법을 돌려준다: none | live | recreated"""
+    """이미 있는 묶음에 적용한다. 실패하면 되돌린다. 적용한 방법을 돌려준다: none | live | recreated"""
     from . import stack_backup   # 고치기 전 데이터로 되돌리는 데 쓴다
     name = meta["name"]
     old = load_cfg(host, name)
@@ -536,8 +602,6 @@ def _edit(host, p, meta, new, cfg, body, old_text, backup):
                 with contextlib.suppress(DockerError):
                     host.docker.container_post(cid, "update", body=was)
             raise JobError("update_undone", e.message) from None
-        if old != cfg or body != old_text:
-            keep_version(host, meta, old_text, old)
         put()
         return "live" if live else "none"
 
@@ -560,34 +624,33 @@ def _edit(host, p, meta, new, cfg, body, old_text, backup):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(nxt)
 
-    if backup:
-        with stack_backup.undoable(host, p, name, "before_update", "update_undone"):
+    with _pinned(host, {ref: i for ref, i in images_wanted(host, name).items() if ref not in images}):   # 받아 둔 새 이미지로 함께 바뀌지 않게
+        if backup:
+            with stack_backup.undoable(host, p, name, "before_update", "update_undone"):
+                put()
+                p.step("up")
+                _up(host, p, name)
+                _settle(host, name)
+            return "recreated"
+        names = _targets(cfg, redo, members)
+        try:
             put()
             p.step("up")
-            _up(host, p, name)
+            _up(host, p, name, names)
             _settle(host, name)
-        keep_version(host, meta, old_text, old)
-        return "recreated"
-    names = _targets(cfg, redo, members)
-    try:
-        put()
-        p.step("up")
-        _up(host, p, name, names)
-        _settle(host, name)
-    except Exception as e:  # noqa: BLE001 - 무엇이 실패했든 되돌린다
-        why = f"{getattr(e, 'code', type(e).__name__)}: {getattr(e, 'detail', None) or ''}"
-        p.log(f"실패: {why}")
-        _log_services(host, p, name)
-        p.step("undo_update")
-        try:
-            _write_compose(path, old_text)
-            _write(_state(host, name, "compose.json"), json.dumps(old), 0o600)
-            _retag(host, images)
-            _up(host, p, name, names and ["--no-deps", *sorted(n for n in {*names[1:], *gone} if n in old["services"])])
-        except Exception as e2:  # noqa: BLE001
-            raise JobError("undo_failed", f"{why}\n{getattr(e2, 'code', type(e2).__name__)}: {getattr(e2, 'detail', None) or ''}") from None
-        raise JobError("update_undone", why) from None
-    keep_version(host, meta, old_text, old)
+        except Exception as e:  # noqa: BLE001 - 무엇이 실패했든 되돌린다
+            why = f"{getattr(e, 'code', type(e).__name__)}: {getattr(e, 'detail', None) or ''}"
+            p.log(f"실패: {why}")
+            _log_services(host, p, name)
+            p.step("undo_update")
+            try:
+                _write_compose(path, old_text)
+                _write(_state(host, name, "compose.json"), json.dumps(old), 0o600)
+                _retag(host, images)
+                _up(host, p, name, names and ["--no-deps", *sorted(n for n in {*names[1:], *gone} if n in old["services"])])
+            except Exception as e2:  # noqa: BLE001
+                raise JobError("undo_failed", f"{why}\n{getattr(e2, 'code', type(e2).__name__)}: {getattr(e2, 'detail', None) or ''}") from None
+            raise JobError("update_undone", why) from None
     return "recreated"
 
 
@@ -633,34 +696,105 @@ def _settle(host, name):
             raise JobError("up_failed", f"{i['Name'].lstrip('/')}: {c.get('Status') or st['Status']}")
 
 
-# ---------------- 이전 설정 ----------------
+# ---------------- 변경 이력 ----------------
+#   versions/<id>.json        적용한 변경. 바꾸기 전 설정이 들어 있어 되돌릴 수 있다
+#   versions/<id>.note.json   실패해서 되돌려진 변경과 업데이트. 되돌릴 설정이 없으므로 위의 5개를 밀어내지 않게 따로 센다
 VERSION_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{4}")
 KEEP_VERSIONS = 5
+MAX_LINES, MAX_WIDTH = 60, 200
+NOTE = ".note"
 
 
-def keep_version(host, meta, body, cfg):
-    """바꾸기 전 설정을 남긴다. 비밀값이 들어 있으므로 root 만 읽는다."""
-    d = _state(host, meta["name"], "versions")
+def _record(host, name, ext, **data):
+    """비밀값이 들어 있을 수 있으므로 root 만 읽는다."""
+    d = _state(host, name, "versions")
     os.makedirs(d, mode=0o700, exist_ok=True)
     now = time.time()
     vid = time.strftime("%Y%m%d-%H%M%S-", time.localtime(now)) + f"{int(now % 1 * 65536):04x}"   # 이름순이 시간순이다
-    _write(os.path.join(d, vid + ".json"), json.dumps({"id": vid, "created": now, "text": compose_text.mask(plain(meta, body), cfg), "cfg": cfg}), 0o600)
-    for old in versions(host, meta["name"])[KEEP_VERSIONS:]:
-        os.unlink(os.path.join(d, old + ".json"))
+    _write(os.path.join(d, f"{vid}{ext}.json"), json.dumps({"id": vid, "created": now, **data}), 0o600)
+    for old in versions(host, name, ext)[KEEP_VERSIONS:]:
+        os.unlink(os.path.join(d, f"{old}{ext}.json"))
 
 
-def versions(host, name):
+def keep_version(host, meta, body, cfg, **info):
+    """바꾸기 전 설정을 남긴다."""
+    _record(host, meta["name"], "", text=compose_text.mask(plain(meta, body), cfg), cfg=cfg, kind="edit", **info)
+
+
+def note(host, name, by, kind, result, **info):
+    """되돌릴 설정이 없는 변경: 업데이트와, 실패해서 되돌려진 편집"""
+    _record(host, name, NOTE, by=by, kind=kind, result=result, **info)
+
+
+def versions(host, name, ext=""):
+    end = ext + ".json"
     try:
-        return sorted((f[:-5] for f in os.listdir(_state(host, name, "versions")) if VERSION_RE.fullmatch(f[:-5])), reverse=True)
+        return sorted((f[:-len(end)] for f in os.listdir(_state(host, name, "versions")) if f.endswith(end) and VERSION_RE.fullmatch(f[:-len(end)])), reverse=True)
     except FileNotFoundError:
         return []
 
 
-def load_version(host, name, vid):
-    if vid not in versions(host, name):
+def load_version(host, name, vid, ext=""):
+    if vid not in versions(host, name, ext):
         raise JobError("version_not_found")
-    with open(_state(host, name, "versions", vid + ".json"), encoding="utf-8") as f:
+    with open(_state(host, name, "versions", f"{vid}{ext}.json"), encoding="utf-8") as f:
         return json.load(f)
+
+
+def secrets_changed(old, new, hidden=()):
+    """값이 달라진 비밀 환경변수의 이름. 값은 돌려주지 않는다."""
+    env = lambda c, s: ((c["services"].get(s) or {}).get("environment") or {})   # noqa: E731
+    keys = {*compose_text.secrets_of(old, hidden), *compose_text.secrets_of(new, hidden)}
+    return sorted(f"{s}.{k}" for s in old["services"] for k, x in env(old, s).items() if k in keys and k in env(new, s) and env(new, s)[k] != x)
+
+
+def diff_lines(old_text, new_text, meta, old, new, hidden=()):
+    """바뀐 줄 [["-" | "+", 줄]]. 두 설정의 비밀값은 어느 쪽 글에 있든 가린다."""
+    a = compose_text.mask(plain(meta, old_text), old, hidden).split("\n")
+    b = compose_text.mask(plain(meta, new_text), new, hidden).split("\n")
+    secret = {w for c in (old, new) for vs in compose_text.secrets_of(c, hidden).values() for v in vs for w in (v, v.replace("$$", "$")) if len(w) >= 6 and w != compose_text.MASK}
+    out = []
+    for op, i, j, k, n in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal":
+            out += [["-", x] for x in a[i:j] if x.strip()] + [["+", x] for x in b[k:n] if x.strip()]
+    for row in out:
+        for v in sorted(secret, key=len, reverse=True):
+            row[1] = row[1].replace(v, compose_text.MASK)
+        row[1] = row[1][:MAX_WIDTH]
+    return [*out[:MAX_LINES], *([["…", str(len(out) - MAX_LINES)]] if len(out) > MAX_LINES else [])]
+
+
+def changes_at(host, name):
+    """[(시각, 종류)]. 그래프에 표시한다. 되돌려진 것도 그때 다시 켜졌으므로 넣는다."""
+    out = []
+    for ext in ("", NOTE):
+        for v in versions(host, name, ext):
+            with contextlib.suppress(JobError, OSError, ValueError):   # 그사이 지워짐
+                r = load_version(host, name, v, ext)
+                if r.get("result") != "none":
+                    out.append((r["created"], r.get("kind", "edit")))
+    return sorted(out)
+
+
+def stack_history(ctx, p):
+    """누가, 언제, 바뀐 줄, 결과. 비밀값은 *** 로만 보인다. revert 인 것은 docker_stack.version 으로 불러올 수 있다."""
+    only(p, ["name"])
+    name = text(p, "name", STACK_RE)
+    meta, cfg = _editable(ctx, name)
+    with open(os.path.join(_stack_dir(ctx.host, name), "compose.yaml"), encoding="utf-8") as f:
+        after, after_cfg = f.read(), cfg
+    rows = []
+    for v in versions(ctx.host, name):   # 최근 것부터. 예전 형식에는 바뀐 줄이 없어 그다음 설정과 비교한다
+        r = load_version(ctx.host, name, v)
+        lines = r["lines"] if "lines" in r else diff_lines(r["text"], after, meta, r["cfg"], after_cfg)
+        rows.append({"id": v, "created": r["created"], "by": r.get("by"), "kind": "edit", "result": r.get("result"), "lines": lines,
+                     "secrets": r["secrets"] if "secrets" in r else secrets_changed(r["cfg"], after_cfg), "images": {}, "revert": True})
+        after, after_cfg = r["text"], r["cfg"]
+    for v in versions(ctx.host, name, NOTE):
+        r = load_version(ctx.host, name, v, NOTE)
+        rows.append({"id": v, "created": r["created"], "by": r.get("by"), "kind": r["kind"], "result": r["result"], "lines": r.get("lines", []), "secrets": r.get("secrets", []),
+                     "images": r.get("images", {}), "revert": False})
+    return {"data": sorted(rows, key=lambda r: r["created"], reverse=True), "commands": []}
 
 
 def plain(meta, body):
@@ -787,9 +921,7 @@ def stack_version(ctx, p):
         v = load_version(ctx.host, name, text(p, "id", VERSION_RE))
     except JobError as e:
         raise ActionError(e.code) from None
-    env = lambda c, s: ((c["services"].get(s) or {}).get("environment") or {})   # noqa: E731
-    differs = [f"{s}.{k}" for s in v["cfg"]["services"] for k, x in env(v["cfg"], s).items() if k in env(cfg, s) and env(cfg, s)[k] != x and k in compose_text.secrets_of(v["cfg"])]
-    return {"data": {"id": v["id"], "text": v["text"], "secrets_changed": differs}, "commands": []}
+    return {"data": {"id": v["id"], "text": v["text"], "secrets_changed": secrets_changed(v["cfg"], cfg)}, "commands": []}
 
 
 def stack_reveal(ctx, p):
@@ -805,6 +937,7 @@ def stack_reveal(ctx, p):
 
 ACTIONS = {
     "docker_stack.source": ("call", stack_source, ("name",), True),
+    "docker_stack.history": ("call", stack_history, ("name",), True),
     "docker_stack.version": ("call", stack_version, ("name", "id"), True),
     "docker_stack.reveal": ("call", stack_reveal, ("name", "service", "key"), False),
     "docker_stack.list": ("call", stack_list, (), True),

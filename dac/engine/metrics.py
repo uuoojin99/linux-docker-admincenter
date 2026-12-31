@@ -17,6 +17,7 @@ import threading
 import time
 
 from . import problems, stack_jobs as sj
+from .container_actions import PROJECT
 from .dockerapi import DockerError
 from .params import CONTAINER_RE, ActionError, integer, only
 
@@ -28,6 +29,8 @@ COLS = ("cpu", "mem", "rx", "tx", "disk")   # cpu·disk 는 서버 전체에 대
 PERIODS = {"hour": ("raw", 3600, 10), "day": ("m1", 86400, 300), "week": ("m1", 7 * 86400, 1800), "quarter": ("h1", 90 * 86400, 6 * 3600)}
 MAX_CONTAINERS = 200
 MAX_EVENTS = 5000
+MAX_MARKS = 40      # 그래프 하나에 표시하는 때
+SAME_CHANGE = 120   # 초. 설정을 바꾸기 이만큼 전에 켜진 것은 그 변경 때문으로 본다
 EVENTS = ("create", "start", "die", "oom", "health_status", "pause", "unpause", "destroy")
 # 문구가 alert.<코드>.title / .body 에 있는 것. 그 밖의 코드(묶음의 문제, 위험한 설정)는 problem.<코드> 를 쓴다
 ALERTS = {*problems.BAD, *problems.NOTICE, "disk", "docker_down", "backup_failed", "backup_late"}
@@ -305,6 +308,24 @@ def reading(ctx, write=False):
             db.close()
 
 
+def _about(ctx, name):
+    """(메모리 제한, 묶음 이름). 컨테이너를 읽지 못해도 그래프는 그린다."""
+    try:
+        c = ctx.docker.inspect(name)
+    except DockerError:
+        return None, None
+    stack = ((c.get("Config") or {}).get("Labels") or {}).get(PROJECT)
+    return (c.get("HostConfig") or {}).get("Memory") or None, stack if sj._name(stack) else None
+
+
+def _marks(ctx, db, name, stack, since):
+    """그래프에 표시할 때: 켜진 때와 설정을 바꾸거나 업데이트한 때. 바꾸느라 다시 켜진 것은 하나로 본다."""
+    changed = [(at, kind) for at, kind in (sj.changes_at(ctx.host, stack) if stack else []) if at >= since]
+    started = [r[0] / 1e9 for r in db.execute("SELECT ns FROM events WHERE name=? AND action='start' AND ns>=? ORDER BY ns DESC LIMIT ?", (name, int(since * 1e9), MAX_MARKS))]
+    out = changed + [(at, "start") for at in started if not any(0 <= c - at < SAME_CHANGE for c, _k in changed)]
+    return [{"ts": round(at), "kind": kind} for at, kind in sorted(out)[-MAX_MARKS:]]
+
+
 def query(ctx, p):
     """그래프 값. 점은 360개를 넘지 않는다. 값이 없는 때는 점도 없다."""
     only(p, ["name", "period"])
@@ -315,11 +336,13 @@ def query(ctx, p):
         raise ActionError("invalid_param", "period")
     table, span, size = PERIODS[period]
     now = int(time.time())
+    limit, stack = (None, None) if name in (HOST, SELF) else _about(ctx, name)
     avg = ",".join(f"AVG({c})" for c in COLS)
     with reading(ctx) as db:
         rows = db.execute(f"SELECT ts/{size}*{size} AS b, {avg} FROM {table} WHERE name=? AND ts>=? GROUP BY b ORDER BY b", (name, now - span)).fetchall()
         total = db.execute("SELECT COUNT(*) FROM raw WHERE name=?", (HOST,)).fetchone()[0]
-    return {"data": {"from": now - span, "to": now, "step": size, "columns": ["ts", *COLS], "points": rows, "collected": total}, "commands": []}
+        marks = [] if name in (HOST, SELF) else _marks(ctx, db, name, stack, now - span)
+    return {"data": {"from": now - span, "to": now, "step": size, "columns": ["ts", *COLS], "points": rows, "collected": total, "limit": limit, "marks": marks}, "commands": []}
 
 
 def now(ctx, p):
