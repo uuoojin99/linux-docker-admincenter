@@ -7,6 +7,7 @@
   <base>/<id>/job.json     상태: queued → running → success | failed (멈춘 것은 interrupted)
   <base>/<id>/log          명령 출력
 """
+import contextlib
 import fcntl
 import json
 import os
@@ -22,6 +23,7 @@ EXPIRE = 60           # 이보다 오래된 요청은 실행하지 않는다 (�
 START_WAIT = EXPIRE  # 실행기가 이 안에 시작하지 않으면 멈춘 것으로 본다
 MAX_LOG = 2 * 1024 * 1024
 LOG_CHUNK = 128 * 1024
+SHORT = ("docker_volume.files", "docker_volume.fetch")   # 곧 끝나는 조회. 다른 작업이 이것 때문에 거부되지 않게 기다린다
 
 
 class JobError(Exception):
@@ -56,11 +58,31 @@ class Store:
     def ids(self):
         return sorted((n for n in os.listdir(self.base) if ID_RE.fullmatch(n)), reverse=True)
 
+    def _short(self):
+        """지금 도는 것이 짧은 조회뿐인가"""
+        now = [j for j in self.latest(3) if j["state"] in ("queued", "running")]
+        return bool(now) and all(j["kind"] in SHORT for j in now)
+
+    def latest(self, n):
+        """최근 것부터 n 개. 확인하는 사이에 지워진 것은 뺀다."""
+        out = []
+        for jid in self.ids()[:n]:
+            with contextlib.suppress(JobError):
+                out.append(self.get(jid))
+        return out
+
+    def forget(self, jid):
+        """짧은 조회의 결과는 남기지 않는다."""
+        shutil.rmtree(self._dir(jid), ignore_errors=True)
+
     def submit(self, kind, params, actor, now=None):
+        end = time.monotonic() + 10
+        while self._short() and time.monotonic() < end:
+            time.sleep(0.05)
         with self._lock, open(os.path.join(self.base, ".submit"), "a") as f:
             fcntl.flock(f, fcntl.LOCK_EX)   # 중개 서비스와 예약 확인은 다른 프로세스다
             old = self.ids()
-            if any(self.get(j)["state"] in ("queued", "running") for j in old[:3]):
+            if any(j["state"] in ("queued", "running") for j in self.latest(3)):
                 raise JobError("job_busy")
             for j in old[KEEP - 1:]:
                 shutil.rmtree(self._dir(j), ignore_errors=True)

@@ -10,9 +10,9 @@ from collections import namedtuple
 
 from dac import VERSION
 
-from . import container_actions, hostinfo, image_actions, jobkinds, metrics, network_actions, overview, policy, schedule, security, stack_backup, stack_jobs, trouble, updates
+from . import container_actions, hostinfo, image_actions, jobkinds, metrics, network_actions, overview, policy, schedule, security, stack_backup, stack_jobs, transfer, trouble, updates, volume_files
 from .dockerapi import DockerError, DockerUnavailable
-from .jobs import JobError
+from .jobs import SHORT, JobError
 from .params import STACK_RE, ActionError, integer, only, text
 
 
@@ -106,7 +106,7 @@ def job_get(ctx, p):
 
 def job_list(ctx, p):
     only(p, [])
-    return {"data": [ctx.jobs.get(j) for j in ctx.jobs.ids()[:10]], "commands": []}
+    return {"data": [j for j in ctx.jobs.latest(10) if j["kind"] not in SHORT], "commands": []}
 
 
 def stack_check(ctx, p):
@@ -124,7 +124,7 @@ def stack_check(ctx, p):
 
 # kind: call(응답 하나) | stream(이벤트 여러 개)
 # logged: 기록에 남길 매개변수. config 처럼 비밀값이 들어갈 수 있는 것은 넣지 않는다.
-# quiet: 화면이 자주 부르는 조회. 성공은 기록하지 않는다 (거부·실패는 항상 기록).
+# quiet: 화면이 자주 부르는 조회. 성공은 기록하지 않는다 (거부·실패는 항상 기록). "guarded" 는 기록만 줄이고 '보기만' 노드에서는 거부한다.
 Action = namedtuple("Action", "kind fn logged quiet")
 
 REGISTRY = {
@@ -135,6 +135,6 @@ REGISTRY = {
     **{k: Action("call", _submit(k), tuple(s for s in spec if s not in ("confirm", "text", "secrets")), False) for k, spec in jobkinds.SPEC.items()},
     "docker_job.get": Action("call", job_get, ("id",), True),
     "docker_job.list": Action("call", job_list, (), True),
-    **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS, **network_actions.ACTIONS, **stack_jobs.ACTIONS, **stack_backup.ACTIONS, **metrics.ACTIONS, **overview.ACTIONS, **trouble.ACTIONS, **security.ACTIONS, **schedule.ACTIONS, **updates.ACTIONS}.items()},
+    **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS, **network_actions.ACTIONS, **stack_jobs.ACTIONS, **stack_backup.ACTIONS, **metrics.ACTIONS, **overview.ACTIONS, **trouble.ACTIONS, **security.ACTIONS, **schedule.ACTIONS, **updates.ACTIONS, **volume_files.ACTIONS, **transfer.ACTIONS}.items()},
     "docker_stack.check": Action("call", stack_check, ("name", "exposure"), False),
 }

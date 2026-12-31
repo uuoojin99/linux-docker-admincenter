@@ -8,8 +8,8 @@ import unittest
 import _path  # noqa: F401
 import test_web
 from broker import server
-from dac.core import audit, sse
-from dac.engine import policy
+from dac.core import audit, download, sse
+from dac.engine import policy, transfer
 from dac.engine.dockerapi import Docker
 from dac.engine.jobs import Store
 from fakecontainers import SECRET, StatefulDocker
@@ -87,6 +87,37 @@ class Deny(Base):
         r = self.send("POST", "/api/stacks/upgrade", {"name": "shop"})
         self.assertEqual((r.status_code, r.get_json()["data"]["kind"]), (200, "docker_stack.upgrade"))
         self.assertEqual((self.log()[-1]["action"], self.log()[-1]["target"]), ("docker_stack.upgrade", "shop"))
+
+    def test_file_api(self):
+        T = "0" * 32
+        anon = self.app.test_client()
+        for p in ("/api/stacks/site/folders", "/api/stacks/site/files?volume=a", f"/api/transfer/{T}"):
+            self.assertEqual(self.get(p, anon).status_code, 401)
+        for p in ("/api/stacks/site/files/get", "/api/stacks/site/files/begin", "/api/stacks/site/files/put", f"/api/transfer/{T}/0?offset=0"):
+            self.assertEqual(self.send("POST", p, csrf=False).status_code, 400)
+        h = {"X-CSRF-Token": test_web.token(self.get("/").get_data(as_text=True))}
+        raw = lambda q, data: self.c.post(f"/api/transfer/{T}/0{q}", base_url=test_web.LOCAL, data=data, headers=h)   # noqa: E731
+        self.assertEqual([raw(q, b"x").status_code for q in ("", "?offset=-1", "?offset=a")], [400] * 3)
+        self.assertEqual((raw("?offset=0", b"x" * (2 ** 20 + 1)).status_code, raw("?offset=0", b"x").get_json()["code"]), (413, "transfer_not_found"))
+        r = self.get(f"/api/transfer/{T}")
+        self.assertEqual((r.status_code, r.get_json()["code"], bool(r.get_json()["error"])), (404, "transfer_not_found", True))
+        r = self.send("POST", "/api/stacks/site/files/begin", {"volume": "html", "path": "../..", "unpack": False, "files": [{"path": "secret-name", "size": 1}]})
+        self.assertEqual((r.status_code, r.get_json()["code"]), (400, "file_bad_path"))
+        e = self.log()[-1]
+        self.assertEqual((e["action"], e["target"], e["params"]), ("docker_volume.begin", "site", {"volume": "html", "path": "../..", "files": 1, "first": "secret-name"}))
+
+    def test_download_is_never_shown_as_a_page(self):
+        """볼륨의 HTML 이 DAC 의 주소에서 실행되지 않게, 늘 저장하게 한다. 자리도 돌려준다."""
+        body = b"<script>alert(1)</script>" + os.urandom(transfer.CHUNK + 5)
+        for _ in range(download.MAX + 1):
+            tid = transfer.create(self.srv.host, {"kind": "download", "file": '한글".html', "size": len(body)})
+            with open(transfer.path(self.srv.host, tid, "0"), "wb") as f:
+                f.write(body)
+            r = self.get(f"/api/transfer/{tid}")
+            self.assertEqual((r.mimetype, r.data == body, r.headers["Content-Disposition"], r.headers["Cache-Control"], r.headers["X-Content-Type-Options"]),
+                             ("application/octet-stream", True, "attachment; filename*=UTF-8''%ED%95%9C%EA%B8%80%22.html", "no-store", "nosniff"))
+            r.close()
+        self.assertEqual(self.get(f"/api/transfer/{tid}").status_code, 404)   # 한 번만 받을 수 있다
 
     def test_env_values_not_in_audit(self):
         r = self.send("POST", "/api/compose", {"name": "app", "text": f"services: {{a: {{image: x, environment: {{PW: {SECRET}}}}}}}", "exposure": "local", "create": True, "secrets": {"a": {"PW": SECRET}}, "version": None, "backup": False})

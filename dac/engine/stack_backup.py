@@ -45,24 +45,29 @@ def _dir(host, name, *more):
     return os.path.join(host.path(BACKUPS), name, *more)
 
 
+def volume_dir(host, name, key):
+    """묶음의 볼륨 하나의 호스트 폴더. 없으면 None. DAC 가 만든 보통 볼륨이 아니면 거부한다."""
+    if key not in ((sj.load_cfg(host, name) or {}).get("volumes") or {}):
+        return None
+    if not KEY_RE.fullmatch(key):
+        raise JobError("backup_failed", "volume name")
+    try:
+        v = host.docker.volume(f"{name}_{key}")
+    except DockerError as e:
+        if e.status == 404:
+            return None
+        raise JobError("docker_error", e.message) from None
+    path = host.path(v.get("Mountpoint") or "")
+    if v.get("Driver") != "local" or v.get("Options") or (v.get("Labels") or {}).get("dac.managed") != "true" \
+            or os.path.basename(path) != "_data" or os.path.islink(path) or not os.path.isdir(path):
+        raise JobError("data_left", f"{name}_{key}")
+    return path
+
+
 def _volumes(host, name):
     """{볼륨 키: 호스트 폴더}. DAC 가 만든 보통 볼륨만."""
-    out = {}
-    for key in (sj.load_cfg(host, name) or {}).get("volumes") or {}:
-        if not KEY_RE.fullmatch(key):
-            raise JobError("backup_failed", "volume name")
-        try:
-            v = host.docker.volume(f"{name}_{key}")
-        except DockerError as e:
-            if e.status == 404:
-                continue
-            raise JobError("docker_error", e.message) from None
-        path = host.path(v.get("Mountpoint") or "")
-        if v.get("Driver") != "local" or v.get("Options") or (v.get("Labels") or {}).get("dac.managed") != "true" \
-                or os.path.basename(path) != "_data" or os.path.islink(path) or not os.path.isdir(path):
-            raise JobError("data_left", f"{name}_{key}")
-        out[key] = path
-    return out
+    all_ = {key: volume_dir(host, name, key) for key in (sj.load_cfg(host, name) or {}).get("volumes") or {}}
+    return {k: v for k, v in all_.items() if v}
 
 
 def _others(host, name, keys):

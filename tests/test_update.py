@@ -97,6 +97,7 @@ class ImageHost(RealHost):
                         del fake.containers[c["Id"]]
                     self.made += 1
                     i = fake.add(f"{name}-{n}-{self.made}", "running" if op == "up" else "created", image=ref, labels={sj.PROJECT: name, "com.docker.compose.service": n, "dac.managed": "true"},
+                                 mounts=[{"Type": "volume", "Name": f"{name}_{m['source']}", "Destination": m["target"], "RW": not m.get("read_only")} for m in s.get("volumes") or [] if m["type"] == "volume" and m.get("source")],
                                  ports=[{"IP": x["host_ip"], "PublicPort": int(x["published"]), "PrivatePort": x["target"], "Type": x["protocol"]} for x in s.get("ports", [])])
                     c = fake.containers[i]
                     c.update(_svc=n, _cfg=s, Image=iid)

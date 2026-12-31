@@ -2,6 +2,9 @@
 # 패키지를 설치하고 도커를 다시 시작해야 하므로 파일 시스템 제한을 두지 않는다. 기록: journalctl -u dac-job
 [Unit]
 Description=Docker Admin Center (job)
+# 파일 목록을 빠르게 넘겨 봐도 요청함이 멈추지 않게 (기본은 10초에 5번)
+StartLimitIntervalSec=10
+StartLimitBurst=60
 
 [Service]
 Type=oneshot

@@ -10,7 +10,7 @@ import time
 from broker.server import Journal
 from dac.engine import engine_jobs, jobkinds
 from dac.engine.hostinfo import Host
-from dac.engine.jobs import EXPIRE, ID_RE, JobError, Store
+from dac.engine.jobs import EXPIRE, ID_RE, SHORT, JobError, Store
 
 
 class Runner:
@@ -59,6 +59,8 @@ class Runner:
         except Exception as e:  # noqa: BLE001 - 모르는 오류도 화면에 알린다
             code, detail = "internal_error", f"{type(e).__name__}: {e}"[:500]
         s.update(jid, state="failed" if code else "success", code=code, detail=detail, result=result, finished=time.time())
+        if kind in SHORT and not code:
+            return
         self.journal.record(action=str(kind), uid=os.getuid(), pid=os.getpid(),
                             target=params["name"] if isinstance(params, dict) and isinstance(params.get("name"), str) else jid,
                             actor={"user": job.get("user"), "source": job.get("source")},

@@ -28,11 +28,11 @@ from sshnode import SSHD, Node, keygen
 class Reads(unittest.TestCase):
     def test_what_a_view_only_node_accepts(self):
         """새 작업을 더하면 여기서 걸린다. 바꾸는 작업이나 비밀값을 보여 주는 작업은 넣지 않는다."""
-        got = {k for k, a in actions.REGISTRY.items() if a.quiet or k in server.READS}
+        got = {k for k, a in actions.REGISTRY.items() if a.quiet is True or k in server.READS}
         want = """docker_alert.count docker_backup.list docker_backup.schedules docker_broker.ping docker_container.inspect docker_container.list docker_container.logs
             docker_container.overview docker_container.trouble docker_container.yaml docker_engine.check docker_engine.status docker_image.check_update docker_image.hints docker_image.inspect docker_image.list docker_image.update_status
             docker_job.get docker_job.list docker_metric.now docker_metric.query docker_network.list docker_node.info docker_security.container docker_security.engine docker_stack.history docker_stack.list
-            docker_stack.options docker_stack.source docker_stack.version docker_system.cleanup_preview docker_volume.list docker_volume.sizes"""
+            docker_stack.options docker_stack.source docker_stack.version docker_system.cleanup_preview docker_volume.files docker_volume.folders docker_volume.list docker_volume.sizes"""
         self.assertEqual(got, set(want.split()))
 
 
@@ -153,7 +153,8 @@ class Deny(Base):
         self.assertEqual(self.code("POST", f"/api/containers/{i}/stop?server=a"), "node_readonly")
         self.assertEqual(n.srv.journal.entries, [])       # 중앙에서 막힘
         t = nodes.get("a")
-        for act, p in (("docker_container.stop", {"container": i}), ("docker_stack.reveal", {}), ("docker_stack.secret", {}), ("docker_image.pull", {"image": "a:1"}), ("docker_alert.ack", {"id": 1})):
+        for act, p in (("docker_container.stop", {"container": i}), ("docker_stack.reveal", {}), ("docker_stack.secret", {}), ("docker_image.pull", {"image": "a:1"}), ("docker_alert.ack", {"id": 1}),
+                       ("docker_volume.fetch", {}), ("docker_volume.begin", {}), ("docker_volume.upload", {}), ("docker_transfer.part", {}), ("docker_transfer.read", {})):
             self.assertEqual(t.raw(act, p)["code"], "node_readonly", act)       # 중앙을 믿지 않고 노드도 막는다
         self.assertEqual({e["message"] for e in n.srv.journal.entries}, {"node_readonly"})
         self.assertEqual(n.fake.find("web")["State"]["Status"], "running")

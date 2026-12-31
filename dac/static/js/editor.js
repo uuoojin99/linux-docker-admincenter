@@ -182,9 +182,44 @@ window.DAC.Yaml = (() => {
       if (k === "devices") add("devices");
       if (["network_mode", "pid", "ipc"].includes(k) && val === "host") add({ network_mode: "host_network", pid: "host_pid", ipc: "host_ipc" }[k]);
       if (k === "security_opt" && /unconfined|disable/.test(all)) add("security_opt");
-      if (k === "volumes") for (let i = r.start; i < r.end; i++) if (!blank(L[i]) && /(^\s*- *|[[,] *)["']?[~/][^:]*:/.test(L[i].replace(/^\s*volumes:\s*/, "")) ) add("bind_outside", i);
+      if (k === "env_file") add("env_file");
+      if (k === "volumes") for (let i = r.start; i < r.end; i++) {
+        const l = blank(L[i]) ? "" : L[i].replace(/^\s*volumes:\s*/, "");
+        if (/(^\s*- *|[[,] *)["']?[~/][^:]*:/.test(l)) add("bind_outside", i);
+        else if ((l.match(/(?:^\s*- *|[[,] *)["']?\.[^:,\]]*:[^,\]"'\s]*/g) || []).some((x) => !/:ro\b/.test(x))) add("bind_writable", i);   // 읽기 전용이 아닌 묶음 폴더
+      }
     }
     return out;
+  }
+  // 서버 폴더 연결을 볼륨으로 바꾼다. 파일 하나를 연결한 것은 그 파일이 든 폴더째로 바꾼다. {text, vols: [{name, target}]} 또는 바꿀 수 없으면 null
+  function toVolumes(text, line) {
+    const { L, svcs } = scan(text), svc = Object.keys(svcs).find((n) => line >= svcs[n].start && line < svcs[n].end), g = svc && rows(L, svcs[svc].keys.volumes);
+    if (!g) return null;
+    const used = new Set(volumes(text)), vols = [], targets = new Set(), isBind = (b) => /^[~/.]/.test(unq(b));
+    const next = [];
+    for (const r of g.rows) {
+      const p = unq(r.body).split(":");
+      if (!isBind(r.body)) { targets.add(p[1]); next.push({ ...r }); continue; }
+      let to = (p[1] || "").replace(/\/+$/, "");
+      if (p.length < 2 || p.length > 3 || !to.startsWith("/")) return null;
+      if (/\.[A-Za-z0-9]{1,8}$/.test(to) && !/\.d$/.test(to)) to = to.slice(0, to.lastIndexOf("/"));
+      if (to.split("/").length < 3 && p[1].replace(/\/+$/, "") !== to || !to) return null;   // /app.conf 처럼 맨 위 폴더가 되는 것
+      if (targets.has(to)) continue;   // 같은 폴더의 다른 파일
+      targets.add(to);
+      const base = to.split("/").pop().replace(/[^A-Za-z0-9_-]/g, "").replace(/^[^A-Za-z0-9]+/, "").toLowerCase() || "data";
+      let name = base, i = 1;
+      while (used.has(name)) name = `${base}${++i}`;
+      used.add(name); vols.push({ name, target: to });
+      next.push({ ...r, body: `${name}:${to}${/(^|,)ro(,|$)/.test(p[2] || "") ? ":ro" : ""}` });
+    }
+    return { svc, vols, text: vols.reduce((x, v) => addVolume(x, v.name), setRows(text, svc, "volumes", () => next, true)) };
+  }
+  // .env 파일의 글 → [[이름, 값]]
+  function envLines(text) {
+    return text.split(/\r?\n/).map((l) => l.trim().replace(/^export\s+/, "").match(/^([A-Za-z_][\w.-]*)\s*=\s*(.*)$/)).filter(Boolean).map((m) => {
+      const v = m[2].match(/^"((?:[^"\\]|\\.)*)"|^'([^']*)'/);
+      return [m[1], v ? (v[1] !== undefined ? v[1].replace(/\\n/g, "\n").replace(/\\(.)/g, "$1") : v[2]) : m[2].replace(/\s+#.*$/, "")];
+    });
   }
   // 새 글에서 이전 글에 없던 줄
   function changed(a, b) {
@@ -197,14 +232,14 @@ window.DAC.Yaml = (() => {
     for (let i = 0, j = 0; j < B.length;) if (i < A.length && A[i] === B[j]) { i++; j++; } else if (i < A.length && D[i + 1][j] >= D[i][j + 1]) i++; else out.add(from + j++);
     return out;
   }
-  return { scan, read, rows, setRows, setOne, addVolume, addService, dropService, volumes, parts, exposure, denied, changed, mem, scopeOf, q, unq };
+  return { scan, read, rows, setRows, setOne, toVolumes, envLines, addVolume, addService, dropService, volumes, parts, exposure, denied, changed, mem, scopeOf, q, unq };
 })();
 
 // data: /api/stacks/<이름>/source 의 응답. opt: {svc, reveal(service, key), version(id), history(), reload(), apply(body, 다시 만들 서비스들, 진행을 보여 줄 자리)}
 // 새로 만들 때는 opt.create 에 {names: 쓸 수 없는 이름, kept: 데이터가 남은 이름, draft: 쓰던 것}
 // 서비스 추가: opt.images() 는 추천할 이름들, opt.hints(이미지, 진행을 보여 줄 자리) 는 {ports, volumes} 또는 null
 window.DAC.editor = (data, opt) => {
-  const { t, el, button, fmt, fmtTime, showError, historyBox, Yaml: Y } = window.DAC;
+  const { t, el, button, fmt, fmtTime, showError, historyBox, form: formBox, Yaml: Y } = window.DAC;
   const MASK = "***", LIVE = ["mem_limit", "cpus", "restart"], STEPS = [32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 8192];
   const isSecret = (k, v) => !(/_FILE$/i.test(k) && v.startsWith("/")) && (/PASS|SECRET|TOKEN|KEY|CREDENTIAL|PRIVATE/i.test(k) || /:\/\/[^/\s:@]*:[^@\s]+@/.test(v));
   const ed = { text: data.text, svc: opt.svc, fresh: {}, seen: {}, version: null, backup: true, err: null, model: null, working: false };
@@ -224,6 +259,40 @@ window.DAC.editor = (data, opt) => {
   const node = el("div", { class: "ed-wrap" }, el("div", { class: "ed" }, el("div", { class: "ed-form" }, svcs, adder, top, form), el("div", { class: "ed-yaml" }, el("div", { class: "ed-head" }, el("b", {}, "Compose YAML"), picked), code, errs, hist?.node)), job, el("div", { class: "ed-foot" }, sum, el("div", { class: "ed-btns" }, undo, go)));
   const fresh = () => (ed.fresh[ed.svc] ||= {}), seen = () => (ed.seen[ed.svc] ||= {}), dirty = () => ed.text !== data.text || !!ed.version || Object.values(ed.fresh).some((o) => Object.keys(o).length);
 
+  // 서버가 거부할 줄. 예전부터 있던 env_file 은 그대로 둔다
+  const denied = () => Y.denied(ed.text).filter((d) => d.code !== "env_file" || !/^\s+env_file:/m.test(data.text));
+  // 막힌 줄 옆에 고치는 방법을 둔다. 누르면 글만 바뀐다
+  function denials(no) {
+    return no.map((d) => {
+      const why = t("ed.err_line", { n: d.line + 1, why: t(d.code === "env_file" ? "ed.env_file" : `policy.${d.code}`) }), bind = d.code.startsWith("bind_") && Y.toVolumes(ed.text, d.line);
+      return el("span", {}, why, " ", bind ? button(t("ed.to_volume"), () => toVolume(d.line)) : d.code === "env_file" ? button(t("ed.env_paste"), () => pasteEnv(d.line)) : d.code.startsWith("bind_") ? t("ed.to_volume_no") : null);
+    });
+  }
+  function toVolume(line) {
+    const r = Y.toVolumes(ed.text, line);
+    if (!r) return;
+    ed.text = r.text; ed.svc = r.svc;
+    ed.made = [...(ed.made || []), ...r.vols];
+    parse(); paint(true); draw(); foot();
+    form.querySelector("fieldset:last-of-type input")?.focus();
+  }
+  async function pasteEnv(line) {
+    const s = Y.scan(ed.text).svcs, svc = Object.keys(s).find((n) => line >= s[n].start && line < s[n].end);
+    const v = await formBox({ title: t("ed.env_paste"), intro: t("ed.env_paste_help"), submit: t("ed.env_paste_ok"), fields: [{ name: "text", label: t("ed.env_paste_label"), type: "textarea", attrs: { rows: 8, spellcheck: "false" } }] });
+    if (!v) return;
+    ed.svc = svc; parse();
+    const got = new Map(Y.envLines(v.text)), had = new Set((ed.model.env || []).map((e) => e.k));
+    if (!ed.model.env) { showError(new Error(t("ed.yaml_only"))); return; }
+    for (const [k, x] of got) {
+      if (had.has(k)) continue;   // 환경변수에 직접 적은 값이 env_file 보다 먼저다
+      const hide = isSecret(k, x) && x;
+      if (hide) fresh()[k] = x;
+      addRow("environment", envText(k, hide ? MASK : x), false);
+    }
+    put((x) => Y.setOne(x, svc, "env_file", null));
+    draw(); foot();
+  }
+
   function parse() {
     try {
       ed.list = Object.keys(Y.scan(ed.text).svcs);
@@ -234,7 +303,7 @@ window.DAC.editor = (data, opt) => {
   }
   function paint(show = false) {
     if (ta.value !== ed.text) ta.value = ed.text;
-    const mark = opt.create ? new Set() : Y.changed(data.text, ed.text), bad = new Set(ed.err ? (ed.text.trim() ? [ed.err.line] : []) : Y.denied(ed.text).map((d) => d.line)), s = !ed.err && ed.list.length > 1 ? Y.scan(ed.text).svcs : null, other = s ? Object.entries(s).filter(([n]) => n !== ed.svc).map(([, v]) => v) : [];
+    const mark = opt.create ? new Set() : Y.changed(data.text, ed.text), bad = new Set(ed.err ? (ed.text.trim() ? [ed.err.line] : []) : denied().map((d) => d.line)), s = !ed.err && ed.list.length > 1 ? Y.scan(ed.text).svcs : null, other = s ? Object.entries(s).filter(([n]) => n !== ed.svc).map(([, v]) => v) : [];
     pre.replaceChildren(...ed.text.split("\n").map((l, i) => {
       const m = l.match(/^(\s*(?:- )?)([\w.-]+)(:)(?=\s|$)(.*)$/), note = (x) => { const c = x.match(/^(|.*?\s)(#.*)$/); return c ? [c[1], el("i", { class: "c" }, c[2])] : [x]; };
       const cls = bad.has(i) ? " bad" : mark.has(i) || !opt.create && m && ed.fresh[ed.svc]?.[m[2]] !== undefined && !other.some((o) => i >= o.start && i < o.end) ? " chg" : other.some((o) => i >= o.start && i < o.end) ? " dim" : "";
@@ -274,13 +343,14 @@ window.DAC.editor = (data, opt) => {
     const bad = !/^[a-z0-9][a-z0-9_-]*$/.test(data.name) ? t("ed.name_bad") : opt.create.names.includes(data.name) ? t("ed.name_used", { name: data.name }) : null, lines = [];
     let head = `✓ ${t("ed.can_make", { n: ed.list?.length || 0 })}`, cls = "live";
     if (!ed.text.trim()) [cls, head] = ["", t("ed.paste")];
-    else if (no.length) { [cls, head] = ["no", `✕ ${t("ed.denied")}`]; lines.push(...no.map((d) => t("ed.err_line", { n: d.line + 1, why: t(`policy.${d.code}`) }))); }
+    else if (no.length) { [cls, head] = ["no", `✕ ${t("ed.denied")}`]; lines.push(...denials(no)); }
     else if (clash) [cls, head] = ["no", `✕ ${t("ed.clash", { port: clash.host })}`];
     else if (bad) [cls, head] = ["no", `✕ ${bad}`];
     else if (ed.err) [cls, head] = ["re", t("ed.unknown_new")];
     if (cls === "live") {
       const open = Y.exposure(ed.text, "local");
       lines.push(open === "internet" ? `⚠ ${t("ed.internet")}` : t(`ed.open.${open}`));
+      if (ed.made?.length) lines.push(t("ed.made_volumes", { names: ed.made.map((v) => `${v.name} → ${v.target}`).join(", ") }));
       if (opt.create.kept.includes(data.name)) lines.push(t("ed.name_kept", { name: data.name }));
     }
     sum.className = `ed-sum ${cls}`;
@@ -289,11 +359,11 @@ window.DAC.editor = (data, opt) => {
     undo.hidden = true; go.disabled = !["live", "re"].includes(cls) || ed.working || ed.adding;
   }
   function foot() {
-    const ch = opt.create ? {} : changes(), dirt = dirty(), no = ed.err ? [] : Y.denied(ed.text), clash = ed.err ? null : ed.list.flatMap((n) => Y.read(ed.text, n).ports || []).find((p) => p.host && data.ports.includes(+p.host));
+    const ch = opt.create ? {} : changes(), dirt = dirty(), no = ed.err ? [] : denied(), clash = ed.err ? null : ed.list.flatMap((n) => Y.read(ed.text, n).ports || []).find((p) => p.host && data.ports.includes(+p.host));
     if (opt.create) { footNew(no, clash); return; }
     let cls = "", head = "", ok = dirt;
     const lines = ch.notes.slice(0, 8);
-    if (no.length) { cls = "no"; ok = false; head = `✕ ${t("ed.denied")}`; lines.splice(0, 9, ...no.map((d) => t("ed.err_line", { n: d.line + 1, why: t(`policy.${d.code}`) }))); }
+    if (no.length) { cls = "no"; ok = false; head = `✕ ${t("ed.denied")}`; lines.splice(0, 9, ...denials(no)); }
     else if (clash) { cls = "no"; ok = false; head = `✕ ${t("ed.clash", { port: clash.host })}`; lines.length = 0; }
     else if (!dirt) head = "";
     else if (ch.unknown) { cls = "re"; head = `↻ ${t("ed.unknown")}`; }
@@ -301,6 +371,7 @@ window.DAC.editor = (data, opt) => {
     else if (ch.redo.length || ch.gone || ed.version) { cls = "re"; head = `↻ ${t("ed.redo", { names: ch.redo.join(", ") || "-" })}`; }
     else if (ch.live.length) { cls = "live"; head = `✓ ${t("ed.live")}`; }
     else head = t("ed.comment");
+    if (ok && ed.made?.length) lines.push(t("ed.made_volumes", { names: ed.made.map((v) => `${v.name} → ${v.target}`).join(", ") }));
     if (!ed.err && dirt && Y.exposure(ed.text, data.auto) === "internet") lines.push(`⚠ ${t("ed.internet")}`);
     let bk = null;
     if (ok && cls === "re" && ch.data) {   // 볼륨이 있는 것의 이미지를 바꾸면 데이터 형식이 바뀔 수 있다
@@ -471,7 +542,7 @@ window.DAC.editor = (data, opt) => {
     ta.setRangeText(`\n${l.match(/^ */)[0]}${/:\s*$/.test(l) ? "  " : ""}`, ta.selectionStart, ta.selectionEnd, "end");
     ta.dispatchEvent(new Event("input"));
   });
-  function load(text) { ed.text = text; ed.fresh = {}; ed.seen = {}; ed.backup = true; job.replaceChildren(); parse(); paint(); draw(); foot(); }
+  function load(text) { ed.text = text; ed.made = []; ed.fresh = {}; ed.seen = {}; ed.backup = true; job.replaceChildren(); parse(); paint(); draw(); foot(); }
   function reset() { ed.version = null; picked.textContent = ""; load(data.text); }
   // 변경 이력의 '되돌리기': 이전 설정을 불러오기만 한다. 바뀔 내용을 보고 '적용'을 눌러야 바뀐다
   async function pick(id) {
@@ -487,7 +558,7 @@ window.DAC.editor = (data, opt) => {
   }
 
   async function apply() {
-    const ch = opt.create ? {} : changes(), body = { name: data.name, text: ed.text, exposure: data.auto, create: !!opt.create, secrets: {}, version: ed.version, backup: ed.useBackup() };
+    const ch = opt.create ? {} : changes(), body = { name: data.name, text: ed.text, exposure: data.auto, create: !!opt.create, secrets: {}, version: ed.version, backup: ed.useBackup(), ...(opt.create && ed.made?.length ? { files: true } : {}) };
     try { body.exposure = Y.exposure(ed.text, data.auto); } catch { body.exposure = data.exposure; }
     for (const [s, o] of Object.entries(ed.fresh)) if (Object.keys(o).length) body.secrets[s] = o;
     ed.working = true; node.classList.add("working"); foot();
@@ -502,6 +573,7 @@ window.DAC.editor = (data, opt) => {
         return;
       }
       if (opt.create) return;
+      ed.made = [];
       Object.assign(data, await opt.reload());
       reset(); hist.load();
     } finally { ed.working = false; node.classList.remove("working"); foot(); }

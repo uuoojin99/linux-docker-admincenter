@@ -172,7 +172,7 @@ class Handler(socketserver.BaseRequestHandler):
             self._record(action=name[:100], result="denied", actor=actor, message="unknown_action")
             self._send({"ok": False, "code": "unknown_action", "detail": None})
             return
-        if self.uid == srv.node_uid and not (act.quiet or name in READS) and node_readonly(srv.host):
+        if self.uid == srv.node_uid and not (act.quiet is True or name in READS) and node_readonly(srv.host):
             self._record(action=name, result="denied", actor=actor, message="node_readonly")
             self._send({"ok": False, "code": "node_readonly", "detail": None})
             return

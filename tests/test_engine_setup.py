@@ -250,11 +250,11 @@ class Texts(unittest.TestCase):
         import re
         from dac.core import i18n
         src = ""
-        for f in ("dac/engine/engine_jobs.py", "dac/engine/image_actions.py", "dac/engine/stack_jobs.py", "dac/engine/compose_text.py", "dac/engine/stack_backup.py", "dac/engine/jobs.py", "broker/job.py"):
+        for f in ("dac/engine/engine_jobs.py", "dac/engine/image_actions.py", "dac/engine/stack_jobs.py", "dac/engine/compose_text.py", "dac/engine/stack_backup.py", "dac/engine/jobs.py", "dac/engine/stack_update.py", "dac/engine/volume_files.py", "dac/engine/transfer.py", "broker/job.py"):
             with open(os.path.join(_path.ROOT, f), encoding="utf-8") as fh:
                 src += fh.read()
         codes = set(re.findall(r'JobError\("(\w+)"', src)) | set(re.findall(r'\], "(\w+)"(?!:)', src)) | {"internal_error", "job_interrupted"}
-        keys = [f"job.error.{c}" for c in codes - {"job_busy", "job_not_found", "versions", "update"}]
+        keys = [f"job.error.{c}" for c in codes - {"job_busy", "job_not_found", "versions", "update", "upload", "download"}]
         keys += [f"job.step.{s}" for s in re.findall(r'p\.step\("(\w+)"\)', src)] + [f"job.kind.{k}" for k in jobkinds.JOBS]
         self.assertGreater(len(keys), 25)
         for lang in i18n.LANGS:

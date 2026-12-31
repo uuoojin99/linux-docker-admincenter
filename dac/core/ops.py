@@ -16,6 +16,7 @@ DENIED = {"policy_denied", "invalid_param", "unknown_action", "forbidden_peer", 
 STATUS = {"node_unreachable": 503, "node_busy": 503, "node_auth": 502, "node_host_key": 502, "node_bad_response": 502, "node_readonly": 403, "node_version": 409, "node_exists": 409, "job_busy": 409, "server_not_found": 404, "job_not_found": 404, "container_not_found": 404, "image_not_found": 404, "container_running": 409, "not_broken": 409, "network_not_found": 404, "volume_not_found": 404,
           "network_system": 409, "stack_not_found": 404, "version_not_found": 404, "secret_not_found": 404, "alert_not_found": 404, "metrics_unavailable": 503, "network_in_use": 409, "volume_in_use": 409, "subnet_conflict": 409,
           "name_in_use": 409, "image_in_use": 409, "image_tag_exists": 409, "registry_error": 502, "too_many_streams": 503,
+          "file_not_found": 404, "transfer_not_found": 404, "transfer_busy": 503, "file_unsafe": 403, "file_bad_path": 400, "file_too_big": 413, "files_too_big": 413, "files_too_many": 413, "files_disk_low": 507, "volume_db_running": 409, "data_left": 409,
           "broker_unavailable": 503, "docker_unavailable": 503, "busy": 503, "invalid_param": 400, "bad_request": 400,
           "request_too_large": 413, "policy_denied": 403, "unknown_action": 403, "forbidden_peer": 403}
 
@@ -46,14 +47,23 @@ def perform(action: str, params: dict, *, target: str | None = None, audit_param
     return res
 
 
+def guarded(action: str, params: dict, tgt=None, who: dict | None = None) -> dict:
+    """파일의 조각처럼 자주 부르지만 조회는 아닌 것. 감사 기록은 시작할 때 perform() 이 남긴다."""
+    tgt = tgt or context.target()
+    tgt.check_writable()
+    return tgt.call(action, params, actor=who or actor())
+
+
 def query(action: str, params: dict | None = None, timeout: int = 30) -> dict:
     return context.target().call(action, params or {}, actor=actor(), timeout=timeout)
 
 
 def error_text(code: str) -> str:
-    key = f"broker.{code}"
-    msg = t(key)
-    return msg if msg != key else t("broker.internal_error")
+    for key in (f"broker.{code}", f"job.error.{code}"):   # 실행기의 결과를 기다려 바로 답하는 작업은 작업의 오류를 준다
+        msg = t(key)
+        if msg != key:
+            return msg
+    return t("broker.internal_error")
 
 
 def broker_error(exc: BrokerError):

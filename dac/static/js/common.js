@@ -147,6 +147,8 @@ window.DAC = (() => {
         } else if (f.type === "checkbox") {
           input = el("input", { id, type: "checkbox" });
           input.checked = !!f.value;
+        } else if (f.type === "textarea") {
+          input = el("textarea", { id });
         } else {
           input = el("input", { id, type: f.type || "text", autocomplete: f.type === "password" ? "new-password" : "off" });
           input.value = f.value ?? "";
@@ -382,7 +384,7 @@ window.DAC = (() => {
   alertBadge();
   setInterval(alertBadge, 60000);
 
-  return { on, link, store, titleCount, alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, fmtTime, copyText, table };
+  return { request, on, link, store, titleCount, alertBadge, secretBox, button, pool, runEach, watchJob, t, el, chip, getJSON, send, showError, fmt, toast, act, form, confirmTyped, confirmSimple, fmtTime, copyText, table };
 })();
 
 // 한 번만 제출하는 양식 (로그인): 휴대폰 자동 입력·키보드 '이동'·버튼이 겹쳐 두 번 보내지는 것을 막는다.

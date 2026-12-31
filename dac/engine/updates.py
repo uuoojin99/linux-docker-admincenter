@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from . import problems, stack_jobs as sj
+from . import problems, stack_jobs as sj, transfer
 from .container_actions import PROJECT
 from .dockerapi import DockerError
 from .engine_jobs import _write
@@ -95,6 +95,7 @@ class Checker:
 
     def safe_tick(self, now):
         try:
+            transfer.purge(self.host)   # 올리다 만 파일을 치운다
             self.tick(now)
         except Exception as e:  # noqa: BLE001 - 확인하지 못해도 중개 서비스는 계속 일한다
             print(f"dac-broker: 새 버전 확인: {type(e).__name__}", file=sys.stderr, flush=True)
