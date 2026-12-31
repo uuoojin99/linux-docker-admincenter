@@ -9,7 +9,7 @@ import unittest
 import _path  # noqa: F401
 from broker import job
 from broker.server import Journal
-from dac.engine import policy, engine_jobs as ej
+from dac.engine import policy, registry_auth, engine_jobs as ej
 from dac.engine import hostinfo, jobkinds
 from dac.engine.jobs import JobError, Store
 from fakehost import V1, V2, V3, FakeHost
@@ -260,7 +260,7 @@ class Texts(unittest.TestCase):
             src = fh.read()
         shared = set(policy.VIOLATIONS) | {"no_lan", "stack_exists"}   # 다른 문구를 함께 쓴다
         keys += [f"import.block.{c}" for c in set(re.findall(r'block\("(\w+)"', src)) - shared]
-        keys += [f"import.drop.{c}" for c in re.findall(r'drop\("(\w+)"', src)] + [f"import.drop.{c}" for c in ("network_option", "network_shared", "links")] + [f"import.note.{c}" for c in re.findall(r'notes\.add\("(\w+)"', src)] + ["import.block.already", "import.block.volume_busy", "import.block.folder"]
+        keys += [f"import.drop.{c}" for c in re.findall(r'drop\("(\w+)"', src)] + [f"import.drop.{c}" for c in ("network_option", "network_shared", "links")] + [f"import.note.{c}" for c in re.findall(r'notes\.add\("(\w+)"', src)] + ["job.error." + c for c, _p in registry_auth.WHY] + ["import.block.already", "import.block.volume_busy", "import.block.folder"]
         self.assertGreater(len(keys), 25)
         for lang in i18n.LANGS:
             self.assertEqual([k for k in keys if k not in i18n.CATALOGS[lang]], [])

@@ -122,7 +122,7 @@ def main():
         r = save(text.replace("user: '1000:1000'", "user: '1001:1000'"))
         report("바뀐 하나만 다시 만듦", r == "recreated" and {k for k, v in ids().items() if v != now[k]} == {"user"})
         text, cfg = source()["text"], sj.load_cfg(host, NAME)
-        for why, a, b, code in (("켜지자마자 꺼짐", "nginx:alpine', ports", "nginx:alpine', command: ['false'], ports", "update_undone"), ("없는 이미지", "nginx:alpine", "nginx:no-such-tag-dac", "pull_failed"),
+        for why, a, b, code in (("켜지자마자 꺼짐", "nginx:alpine', ports", "nginx:alpine', command: ['false'], ports", "update_undone"), ("없는 이미지", "nginx:alpine", "nginx:no-such-tag-dac", "pull_"),
                                 ("상태 검사 실패", "redis-cli, ping", "redis-cli, nope, nope", "update_undone")):
             r = save(text.replace(a, b))
             report(f"{why}: 이전 것이 다시 뜸 ({r.splitlines()[0][:80]})", r.startswith(code) and states() == {"running"} and sj.load_cfg(host, NAME) == cfg and source()["text"] == text)

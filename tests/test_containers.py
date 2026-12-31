@@ -223,7 +223,7 @@ class Pull(Base):
     def test_error_in_stream_is_failure(self):
         self.fake.pull_lines = [{"status": "x"}, {"error": "manifest unknown"}]
         j = self.pull("nope:1")
-        self.assertEqual((j["state"], j["code"], j["detail"]), ("failed", "pull_failed", "manifest unknown"))
+        self.assertEqual((j["state"], j["code"], j["detail"]), ("failed", "pull_not_found", "manifest unknown"))
 
     def test_kinds(self):
         with self.assertRaises(JobError):

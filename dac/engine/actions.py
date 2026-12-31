@@ -10,7 +10,7 @@ from collections import namedtuple
 
 from dac import VERSION
 
-from . import container_actions, hostinfo, image_actions, jobkinds, metrics, network_actions, overview, policy, schedule, security, stack_backup, stack_import, stack_jobs, transfer, trouble, updates, volume_files
+from . import container_actions, hostinfo, image_actions, jobkinds, metrics, network_actions, overview, policy, registry_auth, schedule, security, stack_backup, stack_import, stack_jobs, transfer, trouble, updates, volume_files
 from .dockerapi import DockerError, DockerUnavailable
 from .jobs import SHORT, JobError
 from .params import STACK_RE, ActionError, integer, only, text
@@ -135,6 +135,6 @@ REGISTRY = {
     **{k: Action("call", _submit(k), tuple(s for s in spec if s not in ("confirm", "text", "secrets")), False) for k, spec in jobkinds.SPEC.items()},
     "docker_job.get": Action("call", job_get, ("id",), True),
     "docker_job.list": Action("call", job_list, (), True),
-    **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS, **network_actions.ACTIONS, **stack_jobs.ACTIONS, **stack_backup.ACTIONS, **stack_import.ACTIONS, **metrics.ACTIONS, **overview.ACTIONS, **trouble.ACTIONS, **security.ACTIONS, **schedule.ACTIONS, **updates.ACTIONS, **volume_files.ACTIONS, **transfer.ACTIONS}.items()},
+    **{k: Action(*v) for k, v in {**container_actions.ACTIONS, **image_actions.ACTIONS, **registry_auth.ACTIONS, **network_actions.ACTIONS, **stack_jobs.ACTIONS, **stack_backup.ACTIONS, **stack_import.ACTIONS, **metrics.ACTIONS, **overview.ACTIONS, **trouble.ACTIONS, **security.ACTIONS, **schedule.ACTIONS, **updates.ACTIONS, **volume_files.ACTIONS, **transfer.ACTIONS}.items()},
     "docker_stack.check": Action("call", stack_check, ("name", "exposure"), False),
 }

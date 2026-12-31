@@ -2,6 +2,7 @@
 import re
 import time
 
+from . import registry_auth
 from .dockerapi import DockerError
 from .engine_jobs import _need_space
 from .jobs import JobError
@@ -76,10 +77,10 @@ def image_check_update(ctx, p):
     if digest or not mine:   # 고정한 버전이거나 이 서버에서 만든 것
         return {"data": {"update": None}, "commands": []}
     try:
-        latest = (ctx.docker.distribution(f"{repo}:{tag}").get("Descriptor") or {}).get("digest")
+        latest = (ctx.docker.distribution(f"{repo}:{tag}", registry_auth.header(ctx.host, repo)).get("Descriptor") or {}).get("digest")
     except DockerError as e:
         if e.status:
-            raise ActionError("registry_error", e.message[:300]) from None
+            raise ActionError(registry_auth.why(e.message, "registry_error"), e.message[:300]) from None
         raise
     return {"data": {"update": latest not in mine if latest else None}, "commands": [f"docker buildx imagetools inspect {repo}:{tag}"]}
 
@@ -138,9 +139,9 @@ def pull(host, params, p):
     p.log(f"$ docker pull {ref}")
     size, last = {}, 0
     try:
-        for ev in host.docker.pull(f"{repo}@{digest}" if digest else repo, "" if digest else tag):
+        for ev in host.docker.pull(f"{repo}@{digest}" if digest else repo, "" if digest else tag, registry_auth.header(host, repo)):
             if ev.get("error"):
-                raise JobError("pull_failed", str(ev["error"])[:1000])
+                raise JobError(registry_auth.why(str(ev["error"]), "pull_failed"), str(ev["error"])[:1000])
             layer, status, d = ev.get("id"), ev.get("status") or "", ev.get("progressDetail") or {}
             if d.get("total") and status == "Downloading":
                 size[layer] = (d.get("current", 0), d["total"])
@@ -152,7 +153,7 @@ def pull(host, params, p):
                 last = time.monotonic()
                 p.percent(min(99, 100 * sum(c for c, _ in size.values()) // sum(t for _, t in size.values())))
     except DockerError as e:
-        raise JobError("pull_failed", e.message[:1000]) from None
+        raise JobError(registry_auth.why(e.message, "pull_failed"), e.message[:1000]) from None
     p.percent(100)
     return {"image": ref}
 

@@ -108,10 +108,15 @@ class Docker:
             path += "?" + urllib.parse.urlencode(query)
         return path
 
-    def request(self, method, path, *, query=None, body=None, versioned=True, timeout="default"):
+    @staticmethod
+    def _headers(auth=None):
+        """auth: registry_auth.header() 의 값. 비공개 저장소에 접속할 때만 있다."""
+        return {"Host": "docker", **({"X-Registry-Auth": auth} if auth else {})}
+
+    def request(self, method, path, *, query=None, body=None, versioned=True, timeout="default", auth=None):
         conn = self._conn(timeout)
         try:
-            headers = {"Host": "docker"}
+            headers = self._headers(auth)
             data = None
             if body is not None:
                 data = json.dumps(body).encode()
@@ -196,8 +201,8 @@ class Docker:
     def image_delete(self, ref):
         self.request("DELETE", f"/images/{urllib.parse.quote(ref, safe='/:@')}", query={"force": "0", "noprune": "0"})
 
-    def distribution(self, ref):
-        return self.request("GET", f"/distribution/{urllib.parse.quote(ref, safe='/:@')}/json")
+    def distribution(self, ref, auth=None):
+        return self.request("GET", f"/distribution/{urllib.parse.quote(ref, safe='/:@')}/json", auth=auth)
 
     def stats(self, ref):
         """지금 값 한 번. one-shot 이면 도커가 1초 동안 기다리지 않는다."""
@@ -220,11 +225,11 @@ class Docker:
         finally:
             conn.close()
 
-    def pull(self, name, tag):
+    def pull(self, name, tag, auth=None):
         """진행 상황(JSON 한 줄씩)을 낸다. 5분 동안 아무 소식이 없으면 실패로 본다."""
         conn = self._conn(timeout=300)
         try:
-            conn.request("POST", self._path("/images/create", {"fromImage": name, "tag": tag}), headers={"Host": "docker"})
+            conn.request("POST", self._path("/images/create", {"fromImage": name, "tag": tag}), headers=self._headers(auth))
             resp = conn.getresponse()
             if resp.status >= 400:
                 raise DockerError(resp.status, _message(resp.read()))

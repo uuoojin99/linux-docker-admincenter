@@ -31,7 +31,7 @@ class Reads(unittest.TestCase):
         got = {k for k, a in actions.REGISTRY.items() if a.quiet is True or k in server.READS}
         want = """docker_alert.count docker_backup.list docker_backup.schedules docker_broker.ping docker_container.inspect docker_container.list docker_container.logs
             docker_container.overview docker_container.trouble docker_container.yaml docker_engine.check docker_engine.status docker_image.check_update docker_image.hints docker_image.inspect docker_image.list docker_image.update_status docker_import.preview
-            docker_job.get docker_job.list docker_metric.now docker_metric.query docker_network.list docker_node.info docker_security.container docker_security.engine docker_stack.history docker_stack.list
+            docker_job.get docker_job.list docker_metric.now docker_metric.query docker_network.list docker_node.info docker_registry.list docker_security.container docker_security.engine docker_stack.history docker_stack.list
             docker_stack.options docker_stack.source docker_stack.version docker_system.cleanup_preview docker_volume.files docker_volume.folders docker_volume.list docker_volume.sizes"""
         self.assertEqual(got, set(want.split()))
 

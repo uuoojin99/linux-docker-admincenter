@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from . import problems, stack_jobs as sj, transfer
+from . import problems, registry_auth, stack_jobs as sj, transfer
 from .container_actions import PROJECT
 from .dockerapi import DockerError
 from .engine_jobs import _write
@@ -123,7 +123,7 @@ class Checker:
             if self.stop.is_set() or not load(self.host)["enabled"]:   # 그사이 껐다
                 return
             try:
-                digest = (self.docker.distribution(ref).get("Descriptor") or {}).get("digest")
+                digest = (self.docker.distribution(ref, registry_auth.header(self.host, ref)).get("Descriptor") or {}).get("digest")
             except DockerError:
                 digest = None
             got = {"at": now, "digest": digest or had.get("digest"), "ok": bool(digest)}

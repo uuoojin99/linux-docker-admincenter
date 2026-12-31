@@ -27,3 +27,16 @@ def api_run(op: str):
     action = f"docker_image.{op}"
     res = ops.perform(action, body, target=str(body.get("image"))[:255])
     return ops.done(job=res["data"]["job"], kind=action) if op == "pull" else ops.done(res)
+
+
+# ---------------- 비공개 레지스트리 로그인. 토큰은 기록과 응답에 넣지 않는다 ----------------
+@bp.get("/api/registries")
+def api_registries():
+    return ops.done(ops.query("docker_registry.list"))
+
+
+@bp.post("/api/registries/<any(login,logout):op>")
+def api_registry(op: str):
+    body = ops.json_body()
+    server = str(body.get("server"))[:253]
+    return ops.done(ops.perform(f"docker_registry.{op}", body, target=server, audit_params={"server": server, "user": str(body.get("user") or "")[:255]}))

@@ -96,6 +96,13 @@ class Deny(Base):
         r = self.send("POST", "/api/import", {"project": "old", "name": "a", "exposure": "local", "ids": ["x"]})
         self.assertEqual((r.status_code, self.log()[-1]["action"], self.log()[-1]["params"]), (400, "docker_import.run", {"project": "old", "container": "", "exposure": "local"}))
 
+    def test_registry_token_is_not_logged(self):
+        self.assertEqual(self.get("/api/registries", self.app.test_client()).status_code, 401)
+        self.assertEqual(self.send("POST", "/api/registries/login", csrf=False).status_code, 400)
+        r = self.send("POST", "/api/registries/login", {"server": "ghcr.io", "user": "me", "token": "s3cret token"})
+        self.assertEqual((r.status_code, self.log()[-1]["params"]), (400, {"server": "ghcr.io", "user": "me"}))
+        self.assertNotIn("s3cret", r.get_data(as_text=True) + json.dumps(self.log()))
+
     def test_file_api(self):
         T = "0" * 32
         anon = self.app.test_client()

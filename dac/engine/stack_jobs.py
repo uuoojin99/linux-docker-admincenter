@@ -17,7 +17,7 @@ import re
 import shutil
 import time
 
-from . import compose_text, policy
+from . import compose_text, policy, registry_auth
 from .dockerapi import DockerError
 from .engine_jobs import _need_space, _write
 from .jobs import JobError
@@ -327,6 +327,8 @@ def _compose(host, p, name, args, code, timeout=1800, file=None):
             raise JobError("port_in_use")
         if code == "build_failed" and NO_NETWORK_RE.search(out):
             code = "build_no_network"
+        if code == "pull_failed":
+            code = registry_auth.why(out, code)
         raise JobError(code, "\n".join([ln for ln in out.splitlines() if ln.strip()][-6:])[-1200:])
     return out
 

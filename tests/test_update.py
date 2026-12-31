@@ -393,7 +393,7 @@ class Check(Base):
         self.asked = []
         real = self.host.docker.distribution
 
-        def ask(ref):
+        def ask(ref, _auth=None):
             self.asked.append(ref)
             return real(ref)
         self.host.docker.distribution = ask
@@ -440,7 +440,7 @@ class Check(Base):
     def test_turned_off_in_the_middle(self):
         real = self.host.docker.distribution
 
-        def ask(ref):
+        def ask(ref, _auth=None):
             self.call("docker_image.update_check", enabled=False)
             return real(ref)
         self.host.docker.distribution = ask
