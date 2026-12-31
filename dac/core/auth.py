@@ -194,7 +194,7 @@ def _check_session(now: float) -> None:
         session.clear()
         sessions.remove(sid)
         audit.record("auth.session_expired", "success", user=user, source=client_ip())
-    else:
+    elif request.headers.get("X-DAC-Background") != "1":   # 가려진 탭이 스스로 읽는 것은 쓰는 것으로 치지 않는다
         session["last_seen"] = now
         sessions.touch(sid, now)
 

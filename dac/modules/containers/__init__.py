@@ -36,6 +36,12 @@ def api_inspect(cid: str):
     return ops.done(**data, findings=ops.query("docker_security.container", {"container": cid})["data"]["findings"])
 
 
+@bp.get("/api/containers/<cid>/trouble")
+def api_trouble(cid: str):
+    """'고칠 것' 띠: 고장 난 컨테이너의 마지막 로그 한 줄과 상태 검사 출력. 비밀로 보이는 값은 가려져 온다."""
+    return ops.done(ops.query("docker_container.trouble", {"container": cid}))
+
+
 @bp.get("/api/containers/<cid>/yaml")
 def api_yaml(cid: str):
     """DAC 밖에서 만든 컨테이너의 설정 (보기 전용)"""

@@ -94,7 +94,9 @@ class FakeDocker:
                 with fake.lock:
                     fake.log_streams_open += 1
                 try:
-                    if tty:
+                    if "_log" in c:   # 시험이 정한 로그
+                        self.wfile.write(b"".join(x.encode() + b"\n" if tty else frame(2, x.encode() + b"\n") for x in c["_log"]))
+                    elif tty:
                         self.wfile.write(b"tty line 1\ntty li")
                         self.wfile.write(b"ne 2\n")
                     else:

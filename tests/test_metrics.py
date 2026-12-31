@@ -49,11 +49,15 @@ class StubDocker:
     """값을 바로 정할 수 있는 도커"""
 
     def __init__(self):
-        self.rows, self.values, self.down = {}, {}, False
+        self.rows, self.values, self.down, self.config = {}, {}, False, {}
 
     def set(self, name, cid="1", state="running", status="Up", **v):
         self.rows[name] = {"Id": cid + name, "Names": ["/" + name], "State": state, "Status": status}
         self.values[cid + name] = {"cpu": 0, "sys": 0, "mem": 0, "rx": 0, "tx": 0, **v}
+
+    def inspect(self, cid):
+        r = next(r for r in self.rows.values() if r["Id"] == cid)
+        return {"State": {"Status": r["State"]}, "HostConfig": self.config.get(cid, {})}
 
     def containers(self):
         if self.down:
@@ -235,9 +239,34 @@ class Collect(Base):
         self.ev("die", at=T0 + 11, exitCode="1")
         self.ev("oom", at=T0 + 12)
         self.c.tick(T0 + 20)
-        self.assertEqual({a[0] for a in self.alerts()}, {"restarting", "oom"})
+        self.assertEqual({a[0] for a in self.alerts()}, {"restarting"})   # 가장 급한 것 하나만
         self.c.tick(T0 + 700)
-        self.assertEqual({(a[0], a[2]) for a in self.alerts()}, {("restarting", 0), ("oom", 1)})
+        self.assertEqual({(a[0], a[2]) for a in self.alerts()}, {("restarting", 0), ("oom_recent", 1)})   # 다시 켜져 있으면 고장은 아니다
+        self.c.tick(T0 + 3700)
+        self.assertEqual(self.store.open_alerts(), set())
+
+    def test_memory_near_needs_a_minute(self):
+        self.docker.set("web", mem=95)
+        self.docker.config["1web"] = {"Memory": 100}
+        seen = []
+        for i in range(9):
+            self.docker.values["1web"]["mem"] = 95 if i != 8 else 89
+            self.c.tick(T0 + i * 10)
+            seen.append(("memory_near", "web") in self.store.open_alerts())
+        self.assertEqual(seen, [False] * 6 + [True, True, False])
+        self.docker.set("free", mem=10 ** 9)   # 제한이 없으면 표시하지 않는다
+        for i in range(9, 18):
+            self.c.tick(T0 + i * 10)
+        self.assertNotIn(("memory_near", "free"), self.store.open_alerts())
+
+    def test_unreadable_details_keep_the_last_judgement(self):
+        self.docker.set("web", status="Up (unhealthy)")
+        self.c.tick(T0)
+        self.host.seen = {}
+        with unittest.mock.patch.object(self.docker, "inspect", side_effect=DockerUnavailable(TimeoutError())):
+            self.c.tick(T0 + 10)
+        self.assertEqual(self.store.open_alerts(), {("unhealthy", "web")})
+        self.assertEqual(len(self.rows("raw", "web")), 2)   # 지표는 계속 모은다
 
     def test_disk_does_not_flap(self):
         seen = []

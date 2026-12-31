@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from . import schedule
+from . import problems, stack_jobs as sj
 from .dockerapi import DockerError
 from .params import CONTAINER_RE, ActionError, integer, only
 
@@ -29,10 +29,11 @@ PERIODS = {"hour": ("raw", 3600, 10), "day": ("m1", 86400, 300), "week": ("m1", 
 MAX_CONTAINERS = 200
 MAX_EVENTS = 5000
 EVENTS = ("create", "start", "die", "oom", "health_status", "pause", "unpause", "destroy")
-ALERTS = {"unhealthy", "restarting", "oom", "disk", "docker_down", "backup_failed", "backup_late"}
+# 문구가 alert.<코드>.title / .body 에 있는 것. 그 밖의 코드(묶음의 문제, 위험한 설정)는 problem.<코드> 를 쓴다
+ALERTS = {*problems.BAD, *problems.NOTICE, "disk", "docker_down", "backup_failed", "backup_late"}
+COUNTED = sorted(ALERTS | set(problems.STACK))   # 메뉴의 숫자. 위험한 설정은 늘 있는 것이라 세지 않는다
 DISK_ON, DISK_OFF = 80, 78   # 80% 근처에서 켜졌다 꺼졌다 하지 않게
-CRASHES, CRASH_WINDOW, OOM_WINDOW = 3, 600, 3600
-NORMAL_EXIT = (0, 137, 143)
+KEEP_FACTS = 300   # 초. 상태가 바뀌지 않은 컨테이너의 자세한 정보를 수집기가 다시 읽는 간격
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS raw (name TEXT, ts INTEGER, cpu REAL, mem REAL, rx REAL, tx REAL, disk REAL, PRIMARY KEY (name, ts)) WITHOUT ROWID;
@@ -123,12 +124,8 @@ class Store:
             return self.db.execute("SELECT MAX(ns) FROM events").fetchone()[0]
 
     def recent(self, now):
-        """(되풀이해 꺼진 이름, 메모리가 모자랐던 이름)"""
         with self.lock:
-            crash = self.db.execute(f"SELECT name FROM events WHERE action='die' AND code NOT IN {NORMAL_EXIT} AND ns>? GROUP BY name HAVING COUNT(*)>=?",
-                                    (int((now - CRASH_WINDOW) * 1e9), CRASHES)).fetchall()
-            oom = self.db.execute("SELECT DISTINCT name FROM events WHERE action='oom' AND ns>?", (int((now - OOM_WINDOW) * 1e9),)).fetchall()
-        return {r[0] for r in crash}, {r[0] for r in oom}
+            return problems.recent(self.db, now)
 
     def open_alerts(self):
         with self.lock:
@@ -188,18 +185,7 @@ class Collector:
             active |= {(c, n) for c, n in self.store.open_alerts() if n}
             self.prev = {}
         else:
-            alive = {}
-            for c in containers:
-                name = (c.get("Names") or ["?"])[0].lstrip("/")
-                alive[name] = c
-            crash, oom = self.store.recent(now)
-            for name, c in alive.items():
-                if "(unhealthy)" in (c.get("Status") or "") and c.get("State") == "running":
-                    active.add(("unhealthy", name))
-                if c.get("State") == "restarting" or name in crash:
-                    active.add(("restarting", name))
-                if name in oom:
-                    active.add(("oom", name))
+            alive = {problems.name_of(c): c for c in containers}
             running = [(n, c["Id"]) for n, c in sorted(alive.items()) if c.get("State") == "running"][:MAX_CONTAINERS]
             for name, cid in running:
                 with contextlib.suppress(DockerError, KeyError, TypeError):   # 모으는 사이에 꺼짐
@@ -209,13 +195,27 @@ class Collector:
         disk = rows[HOST]["disk"]
         if disk >= DISK_ON or disk >= DISK_OFF and ("disk", "") in self.store.open_alerts():
             active.add(("disk", ""))
-        with contextlib.suppress(OSError, ValueError, KeyError):
-            active |= schedule.warnings(self.host, now)
         self.store.add(now, rows)
+        if containers is not None:
+            active |= self._judge(now, containers)
         self.store.set_alerts(now, active)
         if int(now) // 60 != self.rolled:
             self.store.roll(now)
             self.rolled = int(now) // 60
+
+    def _judge(self, now, rows):
+        """{(코드, 이름)}. 첫 화면(overview)과 같은 함수로 정한다. 읽지 못했으면 앞의 판정을 그대로 둔다."""
+        seen, out = self.store.recent(now), set()
+        try:
+            shown = problems.shown(rows)
+            facts = problems.facts(self.host, self.docker, shown, KEEP_FACTS)
+            out |= {(problems.judge(c, facts[c["Id"]], seen), problems.name_of(c)) for c in shown if c["Id"] in facts}
+            for s, code, late in problems.stacks(self.host, rows, sj.server_lan_ip(self.host), now):
+                out |= {(code, s["name"]), (late, s["name"])}
+        except (DockerError, OSError, ValueError, KeyError) as e:
+            self._say(f"{type(e).__name__}: {e}"[:200])
+            return {(c, n) for c, n in self.store.open_alerts() if n}
+        return {(c, n) for c, n in out if c}
 
     def _host(self):
         with open(self.host.path("/proc/stat"), encoding="ascii") as f:
@@ -334,13 +334,13 @@ def now(ctx, p):
     return {"data": {"ts": last, "late": not last or time.time() - last > 6 * STEP,
                      "now": [dict(zip(("name", *COLS), r)) for r in cur],
                      "events": [{"ts": r[0] / 1e9, "name": r[1], "action": r[2], "code": r[3]} for r in events],
-                     "alerts": [dict(zip(("id", "code", "name", "started", "ended", "acked"), r)) for r in alerts]}, "commands": ["docker stats --no-stream"]}
+                     "alerts": [{**dict(zip(("id", "code", "name", "started", "ended", "acked"), r)), "level": problems.level(r[1])} for r in alerts]}, "commands": ["docker stats --no-stream"]}
 
 
 def count(ctx, p):
     only(p, [])
     with reading(ctx) as db:
-        return {"data": {"alerts": db.execute("SELECT COUNT(*) FROM alerts WHERE ended IS NULL AND acked=0").fetchone()[0]}, "commands": []}
+        return {"data": {"alerts": db.execute(f"SELECT COUNT(*) FROM alerts WHERE ended IS NULL AND acked=0 AND code IN ({','.join('?' * len(COUNTED))})", COUNTED).fetchone()[0]}, "commands": []}
 
 
 def ack(ctx, p):

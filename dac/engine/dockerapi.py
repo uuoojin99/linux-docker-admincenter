@@ -240,10 +240,10 @@ class Docker:
         return self.request("GET", f"/containers/{urllib.parse.quote(ref, safe='')}/json")
 
     # ---------- 로그 ----------
-    def logs_stream(self, ref, *, tail=100, follow=True):
+    def logs_stream(self, ref, *, tail=100, follow=True, timeout=None):
         info = self.inspect(ref)
         tty = bool((info.get("Config") or {}).get("Tty"))
-        conn = self._conn(timeout=None)
+        conn = self._conn(timeout=timeout)
         q = {"stdout": "1", "stderr": "1", "follow": "1" if follow else "0", "tail": str(tail)}
         conn.request("GET", self._path(f"/containers/{urllib.parse.quote(ref, safe='')}/logs", q),
                      headers={"Host": "docker"})

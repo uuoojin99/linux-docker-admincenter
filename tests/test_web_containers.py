@@ -62,6 +62,14 @@ class Deny(Base):
         self.send("POST", f"/api/containers/{a}/stop", {"container": b})
         self.assertEqual((self.fake.find("a")["State"]["Status"], self.fake.find("b")["State"]["Status"]), ("exited", "running"))
 
+    def test_trouble_only_for_broken_ones(self):
+        i = self.fake.add("web")
+        self.assertEqual((self.get(f"/api/containers/{i}/trouble").status_code, self.get(f"/api/containers/{i}/trouble").get_json()["code"]), (409, "not_broken"))
+        c = self.fake.containers[self.fake.add("job", "exited")]
+        c["State"]["ExitCode"], c["_log"] = 1, [f"Error: login failed password={SECRET}"]
+        r = self.get("/api/containers/job/trouble")
+        self.assertEqual((r.status_code, r.get_json()["data"]["line"]), (200, "Error: login failed password=***"))
+
     def test_env_values_not_in_audit(self):
         r = self.send("POST", "/api/compose", {"name": "app", "text": f"services: {{a: {{image: x, environment: {{PW: {SECRET}}}}}}}", "exposure": "local", "create": True, "secrets": {"a": {"PW": SECRET}}, "version": None, "backup": False})
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
@@ -114,7 +122,7 @@ class Logs(Base):
         threading.Thread(target=self.web.run, daemon=True).start()
         self.addCleanup(self.web.close)
         self.addCleanup(lambda: wait_until(lambda: self.srv.streams_open == 0))
-        self.cookie = "; ".join(f"{c.name}={c.value}" for c in self.c.cookie_jar)
+        self.cookie = test_web.cookies(self.c)
         self.id = self.fake.add("web")
 
     def test_short_id(self):   # 화면은 12자리 ID 를 쓴다

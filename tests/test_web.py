@@ -34,6 +34,19 @@ def token(html):
     return re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
 
 
+def set_cookie(c, name, value):
+    """시험 클라이언트의 쿠키. Werkzeug 2.3 부터 방법이 다르다 (Ubuntu 24.04 의 Flask 3.0)."""
+    if hasattr(c, "get_cookie"):
+        c.set_cookie(name, value, domain="127.0.0.1")
+    else:
+        c.set_cookie("127.0.0.1", name, value)
+
+
+def cookies(c):
+    jar = c._cookies.values() if hasattr(c, "get_cookie") else c.cookie_jar
+    return "; ".join(f"{getattr(x, 'key', None) or x.name}={x.value}" for x in jar)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         for f in ("admins.json", "sessions.json", "audit.jsonl"):
@@ -165,6 +178,19 @@ class DenyStaleSession(Base):
                 self.assertEqual(self.get("/api/overview", c).status_code, 401)
 
 
+    def test_background_tab_does_not_keep_the_login_alive(self):
+        self.login()
+        now, bg = time.time(), {"X-DAC-Background": "1"}
+        ask = lambda at: mock.patch("dac.core.auth.time.time", return_value=now + at)   # noqa: E731
+        for at, h, want in ((1000, bg, 200), (auth.IDLE_TIMEOUT - 5, bg, 200), (auth.IDLE_TIMEOUT + 5, bg, 401)):
+            with ask(at):
+                self.assertEqual(self.c.get("/api/overview", base_url=LOCAL, headers=h).status_code, want, at)
+        self.login()
+        for at, h, want in ((1000, {}, 200), (auth.IDLE_TIMEOUT + 500, bg, 200)):   # 직접 쓰면 늘어난다
+            with ask(at):
+                self.assertEqual(self.c.get("/api/overview", base_url=LOCAL, headers=h).status_code, want, at)
+
+
 class DenyAdminChanges(Base):
     def test_needs_my_password(self):
         self.login()
@@ -212,7 +238,7 @@ class Pages(Base):
         self.login()
         for path in ("/", *(m.path for m in MODULES), "/admins", "/sessions"):
             for lang in i18n.LANGS:
-                self.c.set_cookie("127.0.0.1", "dac_lang", lang)
+                set_cookie(self.c, "dac_lang", lang)
                 r = self.get(path)
                 html = r.get_data(as_text=True)
                 self.assertEqual(r.status_code, 200, path)

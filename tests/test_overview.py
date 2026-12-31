@@ -5,7 +5,7 @@ import time
 import unittest
 
 import _path  # noqa: F401
-from dac.engine import metrics, overview as ov, security, stack_jobs as sj
+from dac.engine import metrics, overview as ov, problems as pb, security, stack_jobs as sj
 from fakecontainers import SECRET
 from test_stacks import Base as StackBase
 
@@ -150,7 +150,7 @@ class Overview(StackBase):
     def test_texts(self):
         from dac.core import i18n
         for lang in i18n.LANGS:
-            keys = [f"problem.{c}{x}" for c in (*ov.PROBLEMS, *ov.STACK_PROBLEMS) for x in ("", ".body")] + [f"problem.{c}" for c in ov.HOST_WARNINGS]
+            keys = [f"problem.{c}{x}" for c in (*pb.BAD, *pb.NOTICE, *pb.RISKS, *pb.STACK) for x in ("", ".body")] + [f"problem.{c}" for c in ov.HOST_WARNINGS]
             keys += [f"security.{c}.{x}" for c in security.CHECKS for x in ("title", "fix")]
             self.assertEqual([k for k in keys if k not in i18n.CATALOGS[lang]], [])
 
