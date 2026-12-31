@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import threading
 from urllib.parse import quote
 
@@ -37,12 +38,17 @@ def response(tid: str) -> Response:
 
     def body():
         data = base64.b64decode(first["data"])
-        yield data
         sent = len(data)
-        while sent < first["size"]:
-            data = base64.b64decode(ops.guarded("docker_transfer.read", {"id": tid, "offset": sent}, tgt, who)["data"]["data"])
-            sent += len(data)
+        try:
             yield data
+            while sent < first["size"]:
+                data = base64.b64decode(ops.guarded("docker_transfer.read", {"id": tid, "offset": sent}, tgt, who)["data"]["data"])
+                sent += len(data)
+                yield data
+        finally:
+            if sent < first["size"]:   # 받다가 그만두었다
+                with contextlib.suppress(BrokerError):
+                    ops.guarded("docker_transfer.cancel", {"id": tid}, tgt, who)
 
     # 브라우저가 화면으로 열지 않고 늘 저장하게 한다. 볼륨의 HTML 이 DAC 의 주소에서 실행되면 안 된다
     return _Download(body(), mimetype="application/octet-stream", headers={"Content-Length": str(first["size"]), "Content-Disposition": f"attachment; filename*=UTF-8''{quote(first['file'], safe='')}"})

@@ -16,11 +16,11 @@ import secrets
 import shutil
 import time
 
-from . import stack_jobs as sj
+from . import stack_jobs as sj, transfer
 from .dockerapi import DockerError
 from .engine_jobs import _need_space, _write
 from .jobs import JobError
-from .params import only
+from .params import ActionError, only
 
 BACKUPS = "/var/lib/dac-broker/backups"
 ID_RE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{4}")
@@ -340,4 +340,26 @@ def backup_list(ctx, p):
     return {"data": rows, "commands": []}
 
 
-ACTIONS = {"docker_backup.list": ("call", backup_list, (), True)}
+def backup_fetch(ctx, p):
+    """백업 하나를 받을 준비. 비밀번호가 들어 있다. 웹이 관리자 비밀번호를 다시 묻고, 여기서도 기록한다."""
+    only(p, ["name", "id"])
+    if not sj._name(p.get("name")) or not _id(p.get("id")):
+        raise ActionError("invalid_param", "id")
+    name, bid = p["name"], p["id"]
+    info = next((b for b in backups(ctx.host, name) if b["id"] == bid and b["name"] == name), None)
+    if not info:
+        raise ActionError("backup_not_found")
+    names = ["info.json", *sorted(info["sums"])]
+    if not all(re.fullmatch(r"(meta|compose)\.json|files\.tar\.gz|vol-[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.tar\.gz", n) for n in names[1:]):
+        raise ActionError("backup_broken")
+    try:
+        files = [{"name": n, "size": os.stat(_dir(ctx.host, name, bid, n), follow_symlinks=False).st_size} for n in names]
+    except OSError:
+        raise ActionError("backup_broken") from None
+    folder = f"{name}-{bid}"
+    size = transfer.bundle(files, folder, info["created"])
+    tid = transfer.create(ctx.host, {"kind": "download", "file": f"dac-{folder}.tar", "size": size, "bundle": {"base": f"{BACKUPS}/{name}/{bid}", "folder": folder, "at": info["created"], "files": files}})
+    return {"data": {"id": tid, "file": f"dac-{folder}.tar", "size": size}, "commands": []}
+
+
+ACTIONS = {"docker_backup.list": ("call", backup_list, (), True), "docker_backup.fetch": ("call", backup_fetch, ("name", "id"), False)}

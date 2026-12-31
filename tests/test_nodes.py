@@ -154,7 +154,7 @@ class Deny(Base):
         self.assertEqual(n.srv.journal.entries, [])       # 중앙에서 막힘
         t = nodes.get("a")
         for act, p in (("docker_container.stop", {"container": i}), ("docker_stack.reveal", {}), ("docker_stack.secret", {}), ("docker_image.pull", {"image": "a:1"}), ("docker_alert.ack", {"id": 1}),
-                       ("docker_volume.fetch", {}), ("docker_volume.begin", {}), ("docker_volume.upload", {}), ("docker_transfer.part", {}), ("docker_transfer.read", {})):
+                       ("docker_volume.fetch", {}), ("docker_volume.begin", {}), ("docker_volume.upload", {}), ("docker_transfer.part", {}), ("docker_transfer.read", {}), ("docker_transfer.cancel", {}), ("docker_backup.fetch", {})):
             self.assertEqual(t.raw(act, p)["code"], "node_readonly", act)       # 중앙을 믿지 않고 노드도 막는다
         self.assertEqual({e["message"] for e in n.srv.journal.entries}, {"node_readonly"})
         self.assertEqual(n.fake.find("web")["State"]["Status"], "running")

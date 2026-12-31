@@ -61,7 +61,7 @@ window.DAC.filesBox = (box, name, server, opt = {}) => {
     try {
       const id = (await send(u(`${at}/files/begin`), "POST", { ...where, unpack, files: got.map((x) => ({ path: x.path, size: x.file.size })) })).data.id;
       for (const [n, x] of got.entries()) for (let o = 0; o < x.file.size; o += PART) {
-        if (stop) { note.textContent = t("files.cancelled"); return; }
+        if (stop) { note.textContent = t("files.cancelled"); send(u(`/api/transfer/${id}`), "DELETE").catch(() => {}); return; }
         await request(u(`/api/transfer/${id}/${n}?offset=${o}`), { method: "POST", body: await x.file.slice(o, o + PART).arrayBuffer(), headers: { "Content-Type": "application/octet-stream" } });
         sent += Math.min(PART, x.file.size - o); p.value = sent;
         text.textContent = `${fmt.bytes(sent)} / ${fmt.bytes(total)}`;
@@ -70,7 +70,7 @@ window.DAC.filesBox = (box, name, server, opt = {}) => {
       const run = async (replace) => opt.track(await send(u(`${at}/files/put`), "POST", { ...where, id, replace }));
       let j = await run(false);
       if (j.code === "file_exists") {
-        if (!await confirmSimple(t("files.replace_title"), el("div", {}, el("p", {}, t("files.replace")), el("pre", {}, j.detail)), t("files.replace_ok"), true)) { note.textContent = t("files.cancelled"); return; }
+        if (!await confirmSimple(t("files.replace_title"), el("div", {}, el("p", {}, t("files.replace")), el("pre", {}, j.detail)), t("files.replace_ok"), true)) { note.textContent = t("files.cancelled"); send(u(`/api/transfer/${id}`), "DELETE").catch(() => {}); return; }
         j = await run(true);
       }
       if (j.state === "success") { note.textContent = ""; toast(t("files.done", { n: j.result.files })); }

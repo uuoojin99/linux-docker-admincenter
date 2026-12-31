@@ -2,19 +2,28 @@
 // 백업: 묶음마다 지금 백업하고, 고른 때로 되돌린다. 백업 화면(전체)과 상세의 백업 탭(only 하나)이 함께 쓴다.
 window.DAC.backupBox = (box, only = null, server = undefined) => {
   const u = (path) => window.DAC.on(path, server);
-  const { t, el, chip, fmt, fmtTime, button, getJSON, send, showError, confirmSimple, confirmTyped, form, watchJob } = window.DAC;
+  const { t, el, chip, fmt, fmtTime, button, getJSON, send, showError, confirmSimple, confirmTyped, form, toast, watchJob } = window.DAC;
   const run = async (op, body) => {
     const j = await watchJob(box, { ...(await send(u(`/api/backups/${op}`), "POST", body)).data, server });
     if (j.state === "success") return load();
     box.append(el("div", { class: "toolbar spaced-top" }, button(t("backup.back"), load, "primary")));
     return null;
   };
+  // 백업에는 비밀번호가 들어 있어 관리자 비밀번호를 다시 묻는다
+  async function fetchOne(b) {
+    const v = await form({ title: t("backup.fetch_title", { name: b.name }), submit: t("backup.fetch"), intro: el("div", {}, el("div", { class: "prob warn" }, el("b", {}, `! ${t("backup.fetch_warn")}`), el("p", {}, t("backup.fetch_body"))), el("p", { class: "muted small" }, t("backup.no_upload"))),
+      fields: [{ name: "my_password", label: t("backup.my_password"), type: "password", required: true, attrs: { autocomplete: "current-password" } }] });
+    if (!v) return;
+    const d = (await send(u("/api/backups/fetch"), "POST", { name: b.name, id: b.id, my_password: v.my_password })).data, a = el("a", { href: u(`/api/transfer/${d.id}`), download: d.file });
+    document.body.append(a); a.click(); a.remove();
+    toast(t("backup.fetching", { size: fmt.bytes(d.size) }));
+  }
   function row(b, latest) {
     return el("tr", {}, el("td", {}, fmtTime(b.created), " ", latest ? chip(t("backup.latest"), "good") : null), el("td", {}, t(`backup.reason.${b.reason}`)), el("td", {}, fmt.bytes(b.bytes)),
       el("td", { class: "row-actions" }, button(t("backup.restore"), async () => {
         const v = await confirmTyped({ title: t("backup.restore_title", { name: b.name }), message: t("backup.restore_body", { time: fmtTime(b.created) }), expect: b.name, submit: t("backup.restore") });
         if (v) await run("restore", { name: b.name, id: b.id, confirm: v.confirm });
-      }), button(t("common.delete"), async () => {
+      }), button(t("backup.fetch"), () => fetchOne(b)), button(t("common.delete"), async () => {
         if (await confirmSimple(t("backup.remove_title"), t("backup.remove_body", { time: fmtTime(b.created) }), t("common.delete"), true)) await run("remove", { name: b.name, id: b.id });
       }, "small-btn danger")));
   }
@@ -48,7 +57,7 @@ window.DAC.backupBox = (box, only = null, server = undefined) => {
         if (await confirmSimple(t("backup.now_title", { name }), t("backup.now_body"), t("backup.now"))) await run("create", { name });
       }, "primary") : null),
     stack && (s || stack.state !== "failed" && stack.state !== "creating") ? auto(name, s) : null,
-    list.length ? el("div", { class: "table-wrap" }, el("table", { class: "data-table" }, el("tbody", {}, list.map((b, i) => row(b, i === 0))))) : el("p", { class: "muted" }, t("backup.none")));
+    list.length ? el("div", { class: "table-wrap" }, el("table", { class: "data-table" }, el("tbody", {}, list.map((b, i) => row(b, i === 0)))), el("p", { class: "muted small" }, t("backup.no_upload"))) : el("p", { class: "muted" }, t("backup.none")));
   }
   async function load() {
     const d = (await getJSON(u("/api/backups"))).data;

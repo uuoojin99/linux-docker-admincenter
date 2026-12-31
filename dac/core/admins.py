@@ -22,7 +22,7 @@ def _ip() -> str:
     return auth.client_ip()
 
 
-def _check_me(d: dict, action: str, target: str | None):
+def check_me(d: dict, action: str, target: str | None):
     """요청 본문의 내 비밀번호(my_password) 확인. 맞으면 None, 아니면 오류 응답."""
     me, ip = auth.current_user(), _ip()
     if lockout.locked(f"web:{ip}"):
@@ -83,7 +83,7 @@ def api_list():
 def api_create():
     d = ops.json_body()
     name = str(d.get("username") or "").strip()
-    bad = _check_me(d, "auth.admin_create", name or None)
+    bad = check_me(d, "auth.admin_create", name or None)
     if bad:
         return bad
     try:
@@ -98,7 +98,7 @@ def api_create():
 @bp.post("/api/admins/<name>/password")
 def api_reset(name: str):
     d = ops.json_body()
-    bad = _other(name) or _check_me(d, "auth.admin_reset", name)
+    bad = _other(name) or check_me(d, "auth.admin_reset", name)
     if bad:
         return bad
     try:
@@ -120,7 +120,7 @@ def api_totp_off(name: str):
         return ops.bad("common.confirm_mismatch")
     if not totp.enabled(name):
         return ops.bad("admins.totp_not_enabled")
-    bad = _check_me(d, "auth.totp_disable", name)
+    bad = check_me(d, "auth.totp_disable", name)
     if bad:
         return bad
     totp.disable(name)
@@ -136,7 +136,7 @@ def api_delete(name: str):
         return bad
     if d.get("confirm") != name:
         return ops.bad("common.confirm_mismatch")
-    bad = _check_me(d, "auth.admin_delete", name)
+    bad = check_me(d, "auth.admin_delete", name)
     if bad:
         return bad
     try:
@@ -154,7 +154,7 @@ def api_password():
     d = ops.json_body()
     me = auth.current_user()
     d = {**d, "my_password": d.get("current")}
-    bad = _check_me(d, "auth.password_change", me)
+    bad = check_me(d, "auth.password_change", me)
     if bad:
         return bad
     new = _password(d)
@@ -174,7 +174,7 @@ def api_totp_begin():
     """내 2단계 인증 등록 시작: 새 키를 한 번 보여 준다."""
     d = ops.json_body()
     me = auth.current_user()
-    bad = _check_me(d, "auth.totp_enroll", me)
+    bad = check_me(d, "auth.totp_enroll", me)
     if bad:
         return bad
     if totp.enabled(me):
@@ -208,7 +208,7 @@ def api_my_totp_disable():
     me = auth.current_user()
     if not totp.enabled(me):
         return ops.bad("admins.totp_not_enabled")
-    bad = _check_me(d, "auth.totp_disable", me)
+    bad = check_me(d, "auth.totp_disable", me)
     if bad:
         return bad
     if not totp.verify(me, str(d.get("code", ""))[:16]):

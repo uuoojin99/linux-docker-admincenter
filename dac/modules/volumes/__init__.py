@@ -80,3 +80,8 @@ def api_part(tid: str, n: int):
 @bp.get("/api/transfer/<tid>")
 def api_download(tid: str):
     return download.response(tid)
+
+
+@bp.delete("/api/transfer/<tid>")
+def api_cancel(tid: str):
+    return ops.done(ops.guarded("docker_transfer.cancel", {"id": tid}))

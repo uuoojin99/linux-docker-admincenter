@@ -1185,5 +1185,12 @@
  "reg.remove": "로그인 지우기",
  "reg.remove_body": "{server}의 비공개 이미지를 더 이상 받을 수 없습니다. 이미 받은 이미지와 컨테이너는 그대로입니다.",
  "reg.checking": "맞는 토큰인지 확인하는 중…",
- "reg.saved": "{server}에 로그인했습니다"
+ "reg.saved": "{server}에 로그인했습니다",
+ "backup.fetch": "내려받기",
+ "backup.fetch_title": "{name} 백업 내려받기",
+ "backup.fetch_warn": "이 파일에는 비밀번호와 저장 데이터가 모두 들어 있습니다",
+ "backup.fetch_body": "파일을 가진 사람은 누구나 볼 수 있습니다. 암호화된 곳에 두고, 메신저나 메일로 보내지 마세요. 누가 받았는지 기록합니다.",
+ "backup.no_upload": "받은 파일을 올려서 되돌리는 기능은 아직 없습니다. 다른 곳에 보관해 두는 용도입니다.",
+ "backup.my_password": "내 관리자 비밀번호",
+ "backup.fetching": "내려받기를 시작합니다 ({size})"
 }

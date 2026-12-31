@@ -1,7 +1,7 @@
 """백업: 서비스별 백업 만들기, 복원, 삭제."""
 from flask import Blueprint, render_template
 
-from dac.core import ops
+from dac.core import admins, ops
 
 bp = Blueprint("backups", __name__)
 
@@ -28,3 +28,14 @@ def api_run(op: str):
 def api_schedule(op: str):
     body = ops.json_body()
     return ops.done(ops.perform(f"docker_backup.{op}", body, target=str(body.get("name"))[:64]))
+
+
+@bp.post("/api/backups/fetch")
+def api_fetch():
+    """백업에는 비밀번호가 들어 있어 관리자 비밀번호를 다시 묻는다. 내용은 /api/transfer/<id> 로 나눠 받는다."""
+    body = ops.json_body()
+    name, bid = str(body.get("name"))[:64], str(body.get("id"))[:64]
+    bad = admins.check_me(body, "docker_backup.fetch", name)
+    if bad:
+        return bad
+    return ops.done(ops.perform("docker_backup.fetch", {"name": name, "id": bid}, target=name, audit_params={"backup": bid}))
