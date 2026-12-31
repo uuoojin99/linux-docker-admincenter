@@ -85,7 +85,7 @@
     </div>
   </header>
 
-  {% if demo %}<p class="demo-bar"><b>{{ t('demo.badge') }}</b> {{ t('demo.note') }}{% if not current_user %} <code>{{ demo }}</code>{% endif %}</p>{% endif %}
+  {% if demo and not current_user %}<p class="demo-bar"><b>{{ t('demo.badge') }}</b> {{ t('demo.note') }} <code>{{ demo }}</code></p>{% endif %}
   <div class="layout">
     <main>
       {% if n.tabs and servers|length > 1 and active_module != 'nodes' %}<p class="srv-pick"><label for="server-pick">{{ t('nav.servers') }}</label>

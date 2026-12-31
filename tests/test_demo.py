@@ -47,7 +47,7 @@ def job(r):
         d = get(f"/api/jobs/{j}")["data"]
         if d["state"] not in ("queued", "running"): return d["state"]
         time.sleep(.1)
-out = {"badge": "demo-bar" in home, "all": [x["name"] for x in get("/api/overview")["data"]["containers"]], "servers": get("/api/servers")["data"]["servers"]}
+out = {"badge": 'class="demo"' in home and "demo-bar" in page, "all": [x["name"] for x in get("/api/overview")["data"]["containers"]], "servers": get("/api/servers")["data"]["servers"]}
 out["new"] = job(post("/api/compose", {"name": "mine", "text": "services: {a: {image: 'nginx:1.29', ports: ['8088:80']}}", "exposure": "local", "create": True, "secrets": {}, "version": None, "backup": False}))
 out["bad"] = job(post("/api/compose", {"name": "bad", "text": "services: {a: {image: 'nginx:1.29', privileged: true}}", "exposure": "local", "create": True, "secrets": {}, "version": None, "backup": False}))
 out["blocked"] = [post(u, {"host": "example.com", "port": 22, "url": "https://example.com"}).status_code for u in ("/api/nodes/scan", "/api/nodes", "/api/notify", "/api/notify/test")]

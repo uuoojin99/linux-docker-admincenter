@@ -283,7 +283,7 @@ h2[tabindex]:focus { outline: none; }
 .wires text { fill: var(--muted); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--group); stroke-width: 5px; } .wires text.hot { fill: var(--accent); }
 /* 목록 보기: 같은 상자를 한 줄로 */
 .list .grps { display: block; } .list .grp { width: 100%; margin-bottom: 12px; padding-bottom: 12px; } .list .cards { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.list .box { grid-template: auto / minmax(160px, 1.5fr) minmax(110px, 1fr) minmax(210px, 1.3fr) minmax(190px, 1.1fr); align-items: center; border-radius: 8px; min-height: 44px; } .list .box > * { border: 0; padding-top: 4px; padding-bottom: 4px; min-height: 0; }
+.list .box { grid-template: auto / minmax(160px, 1.5fr) minmax(110px, 1fr) minmax(210px, 1.3fr) minmax(232px, 1.2fr); align-items: center; border-radius: 8px; min-height: 44px; } .list .box > * { border: 0; padding-top: 4px; padding-bottom: 4px; min-height: 0; }
 .list .c-ic { width: 26px; height: 26px; } .list .c-open { font-size: 14px; } .list .c-use small, .list .spark { display: none; } .list .c-use > div { display: flex; gap: 6px; align-items: center; } .list .c-use .meter { flex: 1; margin: 0; } .list .c-use .meter.none { margin: 0 !important; }
 .grps { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
 .grp { --n: 1; border: 1px solid var(--border); border-radius: 14px; background: var(--group); padding: 10px 14px 16px; min-width: 0; max-width: 100%; flex: none; width: calc(var(--n) * 278px + 16px); }   /* 상자 264 + 사이 14. 안쪽 여백과 테두리 30 - 마지막 사이 14 = 16 */

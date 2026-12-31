@@ -134,7 +134,14 @@ def build(tmp):
         def run(self, cmd, log=None, timeout=60, env=None):
             if "compose" in cmd:
                 time.sleep(.6)
-            return super().run(cmd, log, timeout, env)
+            out = super().run(cmd, log, timeout, env)
+            for c in list(fake.containers.values()):
+                if c.get("_svc"):   # compose 가 만드는 것처럼 묶음의 네트워크에 넣는다
+                    net = f"{c['Config']['Labels'][sj.PROJECT]}_default"
+                    c["NetworkSettings"]["Networks"] = {net: {}}
+                    if net not in fake.networks:
+                        fake.network(net, labels={sj.PROJECT: net[:-8], "com.docker.compose.network": "default"})
+            return out
 
     fake = StatefulDocker(tmp + "/d.sock").start()
     api = Docker(fake.path, timeout=5)
@@ -191,6 +198,9 @@ def build(tmp):
         fake.pull(ref)
     for n, i in enumerate(fake.images.values()):
         i.update(Size=(48 + 71 * n % 390) * MB, Created=int(time.time()) - (n + 2) * 86400 * 5)
+        ref = i["RepoTags"][0].split(":")[0]
+        port, folder = {"nginx": (80, None), "postgres": (5432, "/var/lib/postgresql/data"), "redis": (6379, "/data"), "grafana/grafana": (3000, "/var/lib/grafana")}.get(ref, (None, None))
+        i["Config"] = {"ExposedPorts": {f"{port}/tcp": {}} if port else None, "Volumes": {folder: {}} if folder else None}
     volume("shop_data", {sj.PROJECT: "shop", "com.docker.compose.volume": "data"})
     fake.network("shop_default", labels={sj.PROJECT: "shop", "com.docker.compose.network": "default"})
     add("shop-web-1", "nginx:1.29", stack="shop", mem=119, limit=128, cpu=3, ports=[(LAN, 8080, 80)], log=["GET / 200", "GET /cart 200", "POST /order 502"] * 8)

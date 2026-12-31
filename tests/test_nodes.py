@@ -15,7 +15,7 @@ import _path  # noqa: F401
 import test_web
 from broker import server
 from dac import VERSION
-from dac.core import audit, nodes
+from dac.core import audit, nodes, ssh_target
 from dac.core.config import dac_home
 from dac.engine import actions
 from dac.engine.dockerapi import Docker
@@ -85,6 +85,20 @@ class Base(test_web.Base):
 
     def code(self, *a):
         return self.api(*a)[1]["code"]
+
+
+class NoSSH(unittest.TestCase):
+    """SSH 프로그램이 없는 서버: 원인 모를 오류가 아니라 설치할 것을 알려 준다."""
+
+    def test_keygen(self):
+        with self.assertRaises(nodes.NodeError) as c:
+            nodes._run(["/nonexistent/ssh-keygen"])
+        self.assertEqual(c.exception.code, "ssh_missing")
+
+    def test_ssh(self):
+        with self.assertRaises(ssh_target.NodeError) as c:
+            ssh_target.Channel(["/nonexistent/ssh"], 60)
+        self.assertEqual(c.exception.code, "ssh_missing")
 
 
 class Deny(Base):
