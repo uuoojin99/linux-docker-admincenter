@@ -63,7 +63,7 @@ window.DAC.backupBox = (box, only = null, server = undefined) => {
     const d = (await getJSON(u("/api/backups"))).data;
     const names = [...new Set([...d.stacks.map((s) => s.name), ...d.backups.map((b) => b.name)])].filter((n) => !only || n === only);
     box.replaceChildren(...(names.length ? names.map((n) => card(n, d.stacks.find((s) => s.name === n), d.backups.filter((b) => b.name === n), d.schedules.find((s) => s.name === n)))
-      : [el("section", { class: "card" }, el("p", {}, t("backup.empty")), el("a", { class: "btn primary", href: "/" }, t("nav.containers")))]));
+      : [el("section", { class: "card" }, el("p", {}, t("backup.empty")), el("a", { class: "btn primary", href: "/" }, t("nav.containers"), " →"))]));
   }
   load().catch(showError);
   return load;

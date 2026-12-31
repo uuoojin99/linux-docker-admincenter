@@ -11,11 +11,11 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body class="{% block body_class %}{% endblock %}" data-servers='{{ servers|tojson }}'>
+<body class="{% block body_class %}{% endblock %}{% if active_module == 'containers' %}home{% endif %}" data-servers='{{ servers|tojson }}'>
   <header class="topbar">
     <a class="brand" href="/">
       <span class="logo" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><line x1="5" y1="7" x2="19" y2="7"></line><line x1="5" y1="12" x2="15" y2="12"></line><line x1="5" y1="17" x2="11" y2="17"></line></svg></span>
-      <span class="brand-text"><b>{{ t('app.name') }}</b><small>{{ t('app.tagline') }}</small></span>
+      <span class="brand-text"><b>{{ t('app.name') }}{% if demo %} <span class="demo" title="{{ t('demo.note') }}">{{ t('demo.badge') }}</span>{% endif %}</b><small>{{ t('app.tagline') }}</small></span>
     </a>
     {% if current_user %}
     <nav class="mainnav" aria-label="{{ t('nav.label') }}">
@@ -23,7 +23,11 @@
       {% endfor %}
     </nav>
     {% endif %}
+    {% if current_user %}<form class="find" action="/" role="search"><input type="search" id="find" name="q" autocomplete="off" placeholder="{{ t('box.find') }}" aria-label="{{ t('box.find') }}" title="/"></form>{% endif %}
     <div class="top-actions">
+      {% if current_user %}
+      <a class="btn alerts" id="alerts" href="/servers" title="{{ t('nav.no_alerts') }}" aria-label="{{ t('nav.no_alerts') }}"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"></path><path d="M10 20.5a2.2 2.2 0 0 0 4 0"></path></svg></a>
+      {% else %}
       <a class="btn lang-toggle" href="{{ url_for('i18n.set_lang', code=other_lang, next=request.full_path.rstrip('?')) }}"
          title="{{ t('lang.switch_title') }}" lang="{{ other_lang }}">
         <svg class="icon" aria-hidden="true"><use href="{{ url_for('static', filename='icons.svg') }}#i-globe"></use></svg>
@@ -35,6 +39,7 @@
         <svg class="icon icon-moon" aria-hidden="true"><use href="{{ url_for('static', filename='icons.svg') }}#i-moon"></use></svg>
         <svg class="icon icon-sun" aria-hidden="true"><use href="{{ url_for('static', filename='icons.svg') }}#i-sun"></use></svg>
         <span class="theme-label">{{ t('theme.dark') }}</span></button>
+      {% endif %}
       {% if current_user %}
       <details class="menu" id="user-menu">
         <summary class="btn" aria-label="{{ t('menu.label') }}">
@@ -58,6 +63,14 @@
                  href="{{ url_for('i18n.set_lang', code=code, next=request.full_path.rstrip('?')) }}">{{ label }}</a>
               {% endfor %}
             </div>
+            <span class="muted small">{{ t('menu.theme') }}</span>
+      <button type="button" class="btn full theme-toggle" id="theme-toggle"
+              data-dark="{{ t('theme.dark') }}" data-light="{{ t('theme.light') }}"
+              data-to-dark="{{ t('theme.to_dark') }}" data-to-light="{{ t('theme.to_light') }}"
+              title="{{ t('theme.to_dark') }}" aria-label="{{ t('theme.to_dark') }}">
+        <svg class="icon icon-moon" aria-hidden="true"><use href="{{ url_for('static', filename='icons.svg') }}#i-moon"></use></svg>
+        <svg class="icon icon-sun" aria-hidden="true"><use href="{{ url_for('static', filename='icons.svg') }}#i-sun"></use></svg>
+        <span class="theme-label">{{ t('theme.dark') }}</span></button>
           </div>
           <div class="menu-section"><a class="btn full" href="{{ url_for('sessions.page') }}">{{ t('sessions.title') }}</a>
             <a class="btn full" href="{{ url_for('admins.page') }}">{{ t('admins.title') }}</a>
@@ -72,6 +85,7 @@
     </div>
   </header>
 
+  {% if demo %}<p class="demo-bar"><b>{{ t('demo.badge') }}</b> {{ t('demo.note') }}{% if not current_user %} <code>{{ demo }}</code>{% endif %}</p>{% endif %}
   <div class="layout">
     <main>
       {% if n.tabs and servers|length > 1 and active_module != 'nodes' %}<p class="srv-pick"><label for="server-pick">{{ t('nav.servers') }}</label>

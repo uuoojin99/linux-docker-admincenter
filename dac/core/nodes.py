@@ -64,13 +64,20 @@ def get(name: str) -> SSHTarget | None:
         return t
 
 
+def _run(cmd, **kw):
+    """ssh-keygen 이 없는 서버에서는 무엇을 설치할지 알려 준다."""
+    try:
+        return subprocess.run(cmd, env=ENV, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+    except FileNotFoundError:
+        raise NodeError("ssh_missing", cmd[0]) from None
+
+
 def public_key() -> str:
     """노드에 등록할 공개 키. 없으면 만든다."""
     path = _dir("id_ed25519")
     with _lock:
         if not path.exists():
-            subprocess.run([KEYGEN, "-q", "-t", "ed25519", "-N", "", "-C", "dac", "-f", str(path)], check=True, env=ENV,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+            _run([KEYGEN, "-q", "-t", "ed25519", "-N", "", "-C", "dac", "-f", str(path)], check=True, stdout=subprocess.DEVNULL, timeout=20)
         return " ".join((path.with_name("id_ed25519.pub")).read_text(encoding="ascii").split()[:2])
 
 
@@ -90,8 +97,7 @@ def _check(host, port, name="any"):
 def _scan(host, port) -> str:
     """노드가 지금 내놓는 호스트 키 (ssh-ed25519). 믿어도 되는지는 사람이 지문을 비교해 정한다."""
     try:
-        out = subprocess.run([KEYSCAN, "-T", "5", "-t", "ed25519", "-p", str(port), "--", host], env=ENV, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15).stdout.decode("ascii", "replace")
+        out = _run([KEYSCAN, "-T", "5", "-t", "ed25519", "-p", str(port), "--", host], stdout=subprocess.PIPE, timeout=15).stdout.decode("ascii", "replace")
     except subprocess.TimeoutExpired:
         out = ""
     for line in out.splitlines():

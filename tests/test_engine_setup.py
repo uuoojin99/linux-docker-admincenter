@@ -266,6 +266,26 @@ class Texts(unittest.TestCase):
             self.assertEqual([k for k in keys if k not in i18n.CATALOGS[lang]], [])
         self.assertEqual(set(ej.JOBS), set(ej.SPEC))
 
+    def test_records_have_readable_names(self):
+        """기록 화면은 docker_container.start 대신 '컨테이너 시작'을 보인다. 새 작업을 더하면 여기서 걸린다."""
+        import glob
+        import re
+        from dac.core import i18n
+        from dac.engine import actions
+        src = ""
+        for f in glob.glob(os.path.join(_path.ROOT, "dac", "**", "*.py"), recursive=True):
+            with open(f, encoding="utf-8") as fh:
+                src += fh.read()
+        want = {k for k, a in actions.REGISTRY.items() if a.quiet is not True} | set(jobkinds.JOBS) | set(re.findall(r'(?:record|check_me)\((?:d, |body, )?"([a-z_]+\.[a-z_]+)"', src))
+        self.assertIn("auth.login", want)
+        for lang in i18n.LANGS:
+            self.assertEqual(sorted(k for k in want if f"audit.action.{k}" not in i18n.CATALOGS[lang]), [])
+
+    def test_group_word_is_one(self):
+        """묶음을 '서비스'라고 부르지 않는다. 서비스는 편집기와 Compose 이야기에만 쓴다."""
+        from dac.core import i18n
+        self.assertEqual([k for k, v in i18n.CATALOGS["ko"].items() if "서비스" in str(v) and not k.startswith(("ed.", "import.block.")) and k != "job.error.compose_invalid"], [])
+
 
 # ---------------- 정상 동작 ----------------
 class Allow(Base):

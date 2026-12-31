@@ -59,7 +59,7 @@ def create_app(config: dict | None = None) -> Flask:
         lang = i18n.get_lang()
         return {"t": i18n.t, "lang": lang, "other_lang": "en" if lang == "ko" else "ko",
                 "catalog": i18n.CATALOGS[lang], "csrf_token": auth.csrf_token, "current_user": auth.current_user(),
-                "nav": nav, "version": VERSION, "server": request.args.get("server", "local"),
+                "nav": nav, "version": VERSION, "demo": app.config.get("DEMO"), "server": request.args.get("server", "local"),
                 "servers": ["local", *nodes.names()] if auth.current_user() else []}
 
     @app.after_request

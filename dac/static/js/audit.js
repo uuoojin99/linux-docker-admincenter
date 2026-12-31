@@ -6,6 +6,8 @@
   const F = $("#audit-filter");
   let page = 1, pages = 1;
 
+  // 사람이 읽는 이름. 모르는 것(예전 기록)은 원래 이름 그대로
+  const actName = (a) => { const k = `audit.action.${a}`, v = t(k); return v === k ? a : v; };
   const modName = (m) => t(`audit.module.${m}`);
   const resultChip = (r) => chip(t(`audit.result.${r}`), r === "success" ? "primary" : r === "denied" ? "supp" : "danger");
 
@@ -41,7 +43,7 @@
   }
   async function loadFacets() {
     const f = await getJSON("/api/audit/facets");
-    fill(F.user, f.users); fill(F.module, f.modules, modName); fill(F.action, f.actions);
+    fill(F.user, f.users); fill(F.module, f.modules, modName); fill(F.action, f.actions, actName);
     fill(F.interface, f.interfaces, (v) => t(`audit.iface.${v}`));
     const size = f.files.reduce((a, x) => a + x.size, 0);
     $("#audit-files").textContent = t("audit.files_note", { files: f.files.map((x) => x.name).join(", ") || "-",
@@ -64,7 +66,7 @@
         el("td", { class: "small" }, t(`audit.iface.${e.interface || "web"}`),
           e.source ? el("div", { class: "muted mono" }, e.source) : null),
         el("td", { class: "small" }, modName(e.module)),
-        el("td", { class: "mono small" }, e.action),
+        el("td", { class: "small", title: e.action }, actName(e.action)),
         el("td", { class: "mono small" }, e.target || ""),
         el("td", {}, resultChip(e.result)));
       tr.addEventListener("click", () => detail(e));
@@ -87,7 +89,7 @@
     $("#audit-problems-wrap").classList.toggle("hidden", !s.problems.length);
     $("#audit-problems").replaceChildren(...s.problems.map((e) => {
       const li = el("li", { class: "clickable" }, fmtTime(e.epoch), " · ", resultChip(e.result), " ",
-        el("span", { class: "mono" }, e.action), e.target ? ` · ${e.target}` : "", e.user ? ` · ${e.user}` : "",
+        el("span", { title: e.action }, actName(e.action)), e.target ? ` · ${e.target}` : "", e.user ? ` · ${e.user}` : "",
         e.message ? el("div", { class: "muted" }, e.message) : null);
       li.addEventListener("click", () => detail(e));
       return li;
@@ -98,17 +100,17 @@
     const kv = [
       ["audit.col.time", e.ts], ["audit.col.user", e.user || "-"], ["audit.d.os_user", e.os_user],
       ["audit.col.source", `${t(`audit.iface.${e.interface || "web"}`)}${e.source ? ` · ${e.source}` : ""}`],
-      ["audit.col.module", modName(e.module)], ["audit.col.action", e.action], ["audit.col.target", e.target || "-"],
+      ["audit.col.module", modName(e.module)], ["audit.col.action", `${actName(e.action)} (${e.action})`], ["audit.col.target", e.target || "-"],
     ];
     const dl = $("#entry-kv");
     dl.replaceChildren();
-    for (const [k, v] of kv) dl.append(el("dt", {}, t(k)), el("dd", { class: k === "audit.col.action" ? "mono" : "" }, v ?? "-"));
+    for (const [k, v] of kv) dl.append(el("dt", {}, t(k)), el("dd", {}, v ?? "-"));
     dl.append(el("dt", {}, t("audit.col.result")), el("dd", {}, resultChip(e.result)));
     if (e.message) dl.append(el("dt", {}, t("audit.d.message")), el("dd", { class: "entry-cmd" }, e.message));
     if (e.command) dl.append(el("dt", {}, t("audit.d.command")), el("dd", {}, el("pre", { class: "entry-cmd" },
       Array.isArray(e.command) ? (Array.isArray(e.command[0]) ? e.command.map((c) => c.join(" ")).join("\n") : e.command.join(" ")) : String(e.command))));
     if (e.params) dl.append(el("dt", {}, t("audit.d.params")), el("dd", {}, el("pre", { class: "entry-cmd" }, JSON.stringify(e.params, null, 2))));
-    $("#entry-title").textContent = `${e.action} · ${t(`audit.result.${e.result}`)}`;
+    $("#entry-title").textContent = `${actName(e.action)} · ${t(`audit.result.${e.result}`)}`;
     $("#entry-dialog").showModal();
   }
   $("#entry-close").addEventListener("click", () => $("#entry-dialog").close());

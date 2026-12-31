@@ -51,7 +51,7 @@ class Channel:
         except OSError as e:
             self.sock.close()
             self.err.close()
-            raise NodeError("node_unreachable", type(e).__name__) from None
+            raise NodeError("ssh_missing" if isinstance(e, FileNotFoundError) else "node_unreachable", type(e).__name__) from None
         finally:
             far.close()
         self.sending = threading.Lock()

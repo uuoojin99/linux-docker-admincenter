@@ -372,14 +372,16 @@ window.DAC = (() => {
 
   // 모든 화면의 메뉴에 확인하지 않은 알림 수를 보여 준다
   async function alertBadge() {
-    const a = document.querySelector('.mainnav [data-menu="servers"]');
+    const a = document.getElementById("alerts");
     if (!a) return;
     const got = await Promise.all(SERVERS.map((s) => getJSON(on("/api/alerts/count", s)).then((r) => r.data.alerts, () => 0)));   // 배지 때문에 화면에 오류를 띄우지 않는다
     const n = got.reduce((x, y) => x + y, 0), at = SERVERS[got.findIndex(Boolean)];
     if (at && !got[SERVERS.indexOf(SERVER)]) a.href = at === "local" ? "/servers" : `/servers?server=${at}`;   // 알림이 있는 서버로
     if (!document.getElementById("servers")) titleCount(n);   // 첫 화면은 고장 난 수를 직접 붙인다
     a.querySelector(".nav-count")?.remove();
-    if (n) a.append(" ", el("span", { class: "nav-count", title: t("alert.count", { n }) }, String(n)));
+    if (n) a.append(el("span", { class: "nav-count" }, String(n)));
+    a.title = n ? t("nav.alerts", { n }) : t("nav.no_alerts");
+    a.setAttribute("aria-label", a.title);
   }
   alertBadge();
   setInterval(alertBadge, 60000);

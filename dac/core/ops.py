@@ -13,7 +13,7 @@ from .i18n import t
 from .target import BrokerError
 
 DENIED = {"policy_denied", "invalid_param", "unknown_action", "forbidden_peer", "bad_request", "request_too_large", "node_readonly", "node_version", "node_auth", "node_host_key"}
-STATUS = {"node_unreachable": 503, "node_busy": 503, "node_auth": 502, "node_host_key": 502, "node_bad_response": 502, "node_readonly": 403, "node_version": 409, "node_exists": 409, "job_busy": 409, "server_not_found": 404, "job_not_found": 404, "container_not_found": 404, "image_not_found": 404, "container_running": 409, "not_broken": 409, "network_not_found": 404, "volume_not_found": 404,
+STATUS = {"node_unreachable": 503, "ssh_missing": 503, "node_busy": 503, "node_auth": 502, "node_host_key": 502, "node_bad_response": 502, "node_readonly": 403, "node_version": 409, "node_exists": 409, "job_busy": 409, "server_not_found": 404, "job_not_found": 404, "container_not_found": 404, "image_not_found": 404, "container_running": 409, "not_broken": 409, "network_not_found": 404, "volume_not_found": 404,
           "network_system": 409, "stack_not_found": 404, "version_not_found": 404, "secret_not_found": 404, "alert_not_found": 404, "metrics_unavailable": 503, "network_in_use": 409, "volume_in_use": 409, "subnet_conflict": 409,
           "name_in_use": 409, "image_in_use": 409, "image_tag_exists": 409, "registry_error": 502, "registry_denied": 403, "registry_not_found": 404, "pull_login": 502, "pull_not_found": 502, "pull_limit": 502, "too_many_streams": 503,
           "file_not_found": 404, "transfer_not_found": 404, "transfer_busy": 503, "file_unsafe": 403, "file_bad_path": 400, "file_too_big": 413, "files_too_big": 413, "files_too_many": 413, "files_disk_low": 507, "volume_db_running": 409, "data_left": 409,

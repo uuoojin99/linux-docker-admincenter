@@ -8,7 +8,7 @@
   const EVERY = 4000, HIDDEN_EVERY = 30000, NO_LINK = ["bridge", "host", "none"], UP = ["running", "paused", "restarting"];
   const servers = [];   // {id, name, data, seen, lost, busy: Map(이름 → 문구), loading}
   const FILTER = store.get("dac_filter", {}), FOLDED = store.get("dac_folded", []);   // 새로고침해도 남는 것: 거르기, 연결선, 접은 묶음
-  const ui = { q: "", srv: String(FILTER.srv || ""), st: ["run", "stop", "bad", "warn"].includes(FILTER.st) ? FILTER.st : "", lines: store.get("dac_lines") === true, sel: null, hover: null, all: false, folded: new Set(Array.isArray(FOLDED) ? FOLDED : []) };   // sel: {srv, kind: "box" | "stack", name, tab}
+  const ui = { q: "", srv: String(FILTER.srv || ""), st: ["run", "stop", "bad", "warn"].includes(FILTER.st) ? FILTER.st : "", lines: store.get("dac_lines") === true, view: store.get("dac_view") === "list" ? "list" : "cards", sort: ["mem", "cpu"].includes(store.get("dac_sort")) ? store.get("dac_sort") : "name", sel: null, hover: null, all: false, folded: new Set(Array.isArray(FOLDED) ? FOLDED : []) };   // sel: {srv, kind: "box" | "stack", name, tab}
   const u = (path, s) => on(path, s.id);
   const fixed = (s) => s.lost || !!s.data?.view;   // 끊겼거나 보기만 되는 서버
   // 작업을 지켜보며 출력을 터미널에 보여 준다
@@ -192,19 +192,21 @@
   const gauge = (label, text, value, max) => el("span", { class: "gauge" }, `${label} `, el("b", { class: "n" }, text), value == null || !max ? null : meter(value, max));
   const gauges = (node, h) => part(node, [h.cpu, h.mem, h.mem_total, h.disk], () => [gauge("CPU", pct(h.cpu), h.cpu, 100), gauge(t("monitor.mem"), h.mem == null ? "-" : `${fmt.bytes(h.mem)} / ${fmt.bytes(h.mem_total)}`, h.mem, h.mem_total), gauge(t("monitor.disk"), pct(h.disk), h.disk, 100)]);
   const TIER = { web: 0, app: 1, db: 2 };
+  // 목록 보기의 정렬. 멈춘 것은 값이 없으므로 아래로 간다
+  const order = (cs) => (ui.view === "list" && ui.sort !== "name" ? [...cs].sort((a, b) => (b[ui.sort] ?? -1) - (a[ui.sort] ?? -1) || a.name.localeCompare(b.name)) : cs);
   function section(s) {
     if (!s.data) return s.lost ? el("section", { class: "srv" }, el("div", { class: "srv-h" }, el("h2", {}, s.name), el("span", { class: "lost-t" }, `✕ ${s.why || t("box.lost_first")}`), button(t("box.reconnect"), () => load(s)))) : null;
     if (s.data.state !== "ready") return el("section", { class: "srv" }, el("div", { class: "srv-h" }, el("h2", {}, s.name)), notice(s));
-    const all = s.data.containers, cs = all.filter((c) => shown(s, c)), names = new Set(cs.filter((c) => c.stack && !solo(s, c)).map((c) => c.stack));
+    const flat = ui.view === "list" && ui.sort !== "name", all = s.data.containers, cs = order(all.filter((c) => shown(s, c))), names = new Set(cs.filter((c) => !flat && c.stack && !solo(s, c)).map((c) => c.stack));
     for (const x of s.data.stacks) if (!membersOf(s, x.name).length && (!ui.q || x.name.includes(ui.q.toLowerCase())) && (["", "stop"].includes(ui.st) || stackCodes(s, x.name).map(levelOf).includes(ui.st)) && (!ui.srv || ui.srv === s.id)) names.add(x.name);   // 컨테이너가 없어진 묶음
     if (!cs.length && !names.size && (ui.q || ui.st)) return null;
-    const h = s.data.host, run = all.filter((c) => c.state === "running").length, loose = cs.filter((c) => !c.stack || solo(s, c));
+    const h = s.data.host, run = all.filter((c) => c.state === "running").length, loose = cs.filter((c) => flat || !c.stack || solo(s, c));
     const head = el("div", { class: "srv-h" }, el("h2", {}, icon("server"), s.name), s.data.view && !s.lost ? el("a", { class: "c-msg warn", href: "/nodes" }, `! ${t(`node.view.${s.data.view}`)}`) : null,
       ...(s.lost ? [el("span", { class: "lost-t" }, `✕ ${s.why || ""} ${t("box.lost", { time: fmtTime(s.seen / 1000) })}`), button(t("box.reconnect"), () => load(s))]
         : [gauges(el("div", { class: "gauges", "data-srv": s.id }), h), servers.length > 1 ? el("span", { class: "muted" }, t("box.counts", { run, stop: all.length - run })) : null,
           ...h.warnings.map((w) => el("a", { class: "c-msg warn", href: `${w === "disk_low" ? "/cleanup" : "/servers"}${s.id === "local" ? "" : `?server=${s.id}`}` }, `! ${t(`problem.${w}`)}`))]));
     if (!all.length && !names.size) return el("section", { class: "srv" }, head, el("div", { class: "card" }, el("h2", {}, t("box.empty")), el("p", {}, t("box.empty_body")), fixed(s) ? null : makeLink(s)));
-    return el("section", { class: `srv${s.lost ? " lost" : ""}` }, head, el("div", { class: "area" }, svg("svg", { class: "wires", "aria-hidden": "true" }),
+    return el("section", { class: `srv${s.lost ? " lost" : ""}` }, head, el("div", { class: `area${ui.view === "list" ? " list" : ""}` }, svg("svg", { class: "wires", "aria-hidden": "true" }),
       names.size ? el("div", { class: "grps" }, [...names].sort().map((n) => group(s, n, cs.filter((c) => c.stack === n).sort((a, b) => TIER[a.tier] - TIER[b.tier] || a.name.localeCompare(b.name, undefined, { numeric: true }))))) : null,
       loose.length ? el("div", { class: "cards loose" }, loose.map((c) => box(s, c))) : null), s.data.hidden ? el("p", { class: "muted" }, t("box.hidden", { n: s.data.hidden })) : null);
   }
@@ -212,9 +214,10 @@
   const makeLink = (s = null) => button(`+ ${t("box.make")}`, () => { const can = servers.filter(ready), at = s || can.find((x) => x.id === ui.srv) || can[0]; if (at) open(at, "new", ""); }, "primary");
 
   // 상자의 구성이 그대로면 바뀐 상자의 속만 바꾼다. 누르려던 상자가 사라지지 않게
-  let shape = "";
+  let shape = "", ranks = "";
   function draw(force = true) {
-    const now = JSON.stringify(servers.map((s) => [s.lost, s.why, s.data?.view, s.data?.state, s.data?.hidden, s.data?.host?.warnings, [...s.busy.keys()], (s.data?.stacks || []).map((x) => [x.name, x.problem, x.backup]), (s.data?.containers || []).map((c) => [c.name, c.stack, c.tier, c.networks, UP.includes(c.state), shown(s, c)])]));
+    if (force || !area.matches(":hover") && !area.contains(document.activeElement)) ranks = JSON.stringify(ui.view === "list" && ui.sort !== "name" && servers.map((s) => order(s.data?.containers || []).map((c) => c.name)));   // 누르려는 동안에는 순서를 바꾸지 않는다
+    const now = ranks + JSON.stringify(servers.map((s) => [s.lost, s.why, s.data?.view, s.data?.state, s.data?.hidden, s.data?.host?.warnings, [...s.busy.keys()], (s.data?.stacks || []).map((x) => [x.name, x.problem, x.backup]), (s.data?.containers || []).map((c) => [c.name, c.stack, c.tier, c.networks, UP.includes(c.state), shown(s, c)])]));
     if (force || now !== shape) {
       const at = document.activeElement, f = at?.dataset || {}, own = at?.closest?.(".box")?.dataset.key;
       const pick = own ? `[data-key="${CSS.escape(own)}"] ${f.act ? `[data-act="${f.act}"]` : at.tagName === "A" ? "a" : ".c-open"}` : f.fold ? `[data-fold="${CSS.escape(f.fold)}"]` : f.stack ? `[data-stack="${CSS.escape(f.stack)}"]` : null;
@@ -297,21 +300,28 @@
       b.classList.toggle("sel", b.dataset.key === sel);
       b.querySelector(".c-open").setAttribute("aria-pressed", String(b.dataset.key === sel));
     }
+    // 네트워크마다 줄 하나: 상자 아래로 내려 가로줄에 모으고, 줄이 여럿이면 왼쪽에서 잇는다. 목록 보기에서는 그리지 않는다
     for (const a of area.querySelectorAll(".area")) {
       const root = a.querySelector(".wires"), o = a.getBoundingClientRect(), boxes = [...a.querySelectorAll(".box")].map((e) => ({ c: find(e.dataset.key)?.[1], e })).filter((x) => x.c);
-      if (!ui.lines && !boxes.some((x) => x.c === f)) { root.replaceChildren(); continue; }
-      for (const x of boxes) { const r = x.e.getBoundingClientRect(); Object.assign(x, { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top, x: (r.left + r.right) / 2 - o.left }); }
-      const out = [];
-      boxes.forEach((p, i) => boxes.slice(i + 1).forEach((q) => {
-        const hot = !!f && (p.c === f || q.c === f);
-        if (!hot && !ui.lines || !joined(p.c, q.c)) return;
-        let [A, B] = p.l > q.l ? [q, p] : [p, q], d;
-        if (Math.abs(A.t - B.t) < 4 && B.l - A.r < 60) d = `M${A.r} ${A.t + 30}H${B.l}`;
-        else if (Math.abs(A.t - B.t) < 4) { const y = Math.max(A.b, B.b) + 7; d = `M${A.x} ${A.b}V${y - 5}q0 5 5 5H${B.x - 5}q5 0 5 -5V${B.b}`; }
-        else { if (A.t > B.t) [A, B] = [B, A]; const y = (A.b + B.t) / 2; d = `M${A.x} ${A.b}C${A.x} ${y + 8} ${B.x} ${y - 8} ${B.x} ${B.t}`; }
-        out.push([hot, d]);
-      }));
-      root.replaceChildren(...out.sort((x, y) => x[0] - y[0]).map(([hot, d]) => svg("path", { d, class: hot ? "hot" : "" })));
+      if (ui.view === "list" || !ui.lines && !boxes.some((x) => x.c === f)) { root.replaceChildren(); continue; }
+      for (const x of boxes) { const r = x.e.getBoundingClientRect(); Object.assign(x, { l: r.left - o.left, b: r.bottom - o.top, x: (r.left + r.right) / 2 - o.left }); }
+      const lanes = new Map(), out = [];
+      for (const n of [...new Set(boxes.flatMap((x) => x.c.networks))].filter((k) => !NO_LINK.includes(k)).sort()) {
+        const on = boxes.filter((x) => x.c.networks.includes(n)), hot = !!f && on.some((x) => x.c === f);
+        if (on.length < 2 || !hot && !ui.lines) continue;
+        const rows = on.reduce((m, x) => m.set(Math.round(x.b), [...(m.get(Math.round(x.b)) || []), x]), new Map());
+        const lane = Math.max(...[...rows.keys()].map((y) => lanes.get(y) || 0)), at = 4 + (lane % 3) * 4, shift = (lane % 5) * 9;   // 같은 줄을 지나는 네트워크는 비켜 간다
+        for (const y of rows.keys()) lanes.set(y, lane + 1);
+        const ys = [...rows.keys()].sort((p, q) => p - q), left = Math.min(...on.map((x) => x.l)) - 4 - (lane % 3) * 4;
+        let d = ys.length > 1 ? `M${left} ${ys[0] + at}V${ys.at(-1) + at}` : "";
+        for (const y of ys) {
+          const xs = rows.get(y).map((x) => x.x + shift);
+          d += `M${ys.length > 1 ? left : Math.min(...xs)} ${y + at}H${Math.max(...xs)}${xs.map((x) => `M${x} ${y}v${at}`).join("")}`;
+        }
+        out.push([hot, d, n, Math.min(...rows.get(ys[0]).map((x) => x.x)) + shift + 8, ys[0] + at]);
+      }
+      const cls = (hot) => (hot ? "hot" : "");
+      root.replaceChildren(...out.sort((x, y) => x[0] - y[0]).flatMap(([hot, d, n, x, y]) => [svg("path", { d, class: cls(hot) }), svg("text", { x, y: y + 4, class: cls(hot) }, n)]));
     }
   }
 
@@ -669,8 +679,10 @@
   const loadAll = () => Promise.all(servers.map((s) => load(s)));
 
   function drawBar() {
-    const q = el("input", { type: "search", placeholder: t("box.find"), "aria-label": t("box.find") });
+    const q = $("find");   // 머리줄의 찾기. 다른 화면에서 찾으면 ?q= 로 온다
     q.addEventListener("input", () => { ui.q = q.value.trim(); draw(); });
+    q.form.addEventListener("submit", (e) => e.preventDefault());
+    ui.q = q.value = (new URLSearchParams(location.search).get("q") || q.value).trim();
     const srv = el("select", { "aria-label": t("nav.servers") }, el("option", { value: "" }, t("box.all_servers")), servers.map((s) => el("option", { value: s.id }, s.name)));
     const keep = () => store.set("dac_filter", { srv: ui.srv, st: ui.st });
     if (!servers.some((s) => s.id === ui.srv)) ui.srv = "";   // 그사이 없앤 서버
@@ -684,7 +696,20 @@
     const lines = el("input", { type: "checkbox" });
     lines.checked = ui.lines;
     lines.addEventListener("change", () => { ui.lines = lines.checked; store.set("dac_lines", ui.lines); wires(); });
-    bar.replaceChildren(q, ...(servers.length > 1 ? [srv] : []), seg, el("label", { class: "chk lines-t", title: t("box.near_help") }, lines, t("box.lines")), makeLink());
+    const line = el("label", { class: "chk lines-t", title: t("box.near_help") }, lines, t("box.lines"));
+    const sort = el("select", { "aria-label": t("box.sort") }, ["name", "mem", "cpu"].map((k) => el("option", { value: k }, t(`box.sort.${k}`))));
+    sort.value = ui.sort;
+    sort.addEventListener("change", () => { ui.sort = sort.value; store.set("dac_sort", ui.sort); draw(); });
+    const view = el("div", { class: "seg", role: "group", "aria-label": t("box.view.label") }, ["cards", "list"].map((k) => {
+      const b = el("button", { type: "button", class: "seg-item", "data-view": k }, t(`box.view.${k}`));
+      b.addEventListener("click", () => { ui.view = k; store.set("dac_view", k); look(); draw(); });
+      return b;
+    }));
+    const look = () => { line.hidden = ui.view === "list"; sort.hidden = !line.hidden; for (const b of view.children) { b.classList.toggle("on", b.dataset.view === ui.view); b.setAttribute("aria-pressed", String(b.dataset.view === ui.view)); } };
+    look();
+    const help = button("?", keysHelp, "keys-b");
+    help.title = t("keys.title"); help.setAttribute("aria-label", t("keys.title"));
+    bar.replaceChildren(...(servers.length > 1 ? [srv] : []), seg, view, sort, line, help, makeLink());
   }
 
   // ------------------------------------------------------------ 누르기와 키보드
@@ -713,6 +738,23 @@
   panel.addEventListener("keydown", (e) => {
     const tabs = [...panel.querySelectorAll("[role=tab]")], i = tabs.indexOf(e.target);
     if (i >= 0 && /Arrow(Left|Right)/.test(e.key)) tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length].click();
+  });
+  // ------------------------------------------------------------ 단축키. 글을 쓰는 중이거나 대화상자가 열려 있으면 쓰지 않는다
+  const KEYS = [["/", "find"], ["n", "make"], ["r", "restart"], ["l", "logs"], ["← ↑ ↓ →", "move"], ["Esc", "close"], ["?", "help"]];
+  const keysHelp = () => form({ title: t("keys.title"), fields: [], submit: t("common.close"), noCancel: true, intro: el("dl", { class: "kv keys" }, KEYS.flatMap(([k, what]) => [el("dt", {}, el("kbd", {}, k)), el("dd", {}, t(`keys.${what}`))])) });
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing || document.querySelector("dialog[open]") || e.target.closest?.("input:not([type=checkbox]), textarea, select, [contenteditable]")) return;
+    if (e.key === "/") { e.preventDefault(); $("find").focus(); $("find").select(); return; }
+    if (e.key === "?") { keysHelp(); return; }
+    const k = e.key.toLowerCase();
+    if (k === "n") { const b = bar.querySelector(":scope > .primary"); e.preventDefault(); b?.click(); return; }
+    if (k !== "r" && k !== "l") return;
+    const key = document.activeElement?.closest?.(".box")?.dataset.key || (ui.sel?.kind === "box" ? `${ui.sel.srv}/${ui.sel.name}` : ""), hit = key && find(key);
+    if (!hit) { toast(t("keys.none")); return; }
+    e.preventDefault();
+    if (k === "l") { open(hit[0], "box", hit[1].name, "logs"); return; }
+    if (barred(...hit, "restart") || !UP.includes(hit[1].state)) return;
+    confirmSimple(t("containers.op.restart"), t("keys.restart_ask", { name: hit[1].name }), t("containers.op.restart")).then((ok) => { const now = ok && find(key); if (now && !barred(...now, "restart")) power(...now, "restart"); });
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden && !document.querySelector("dialog[open]")) close(); });
   new ResizeObserver(() => requestAnimationFrame(wires)).observe(area);
